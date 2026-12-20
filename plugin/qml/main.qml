@@ -391,6 +391,14 @@ Item {
     property string playState: "idle"
     property double timePos: 0
     property double duration: 0
+    // 拖动进度条预览（2026-12-20）：按下/拖动期间只更新「显示位置 + 歌词行」，
+    // 松手才真正发 mpv seek —— 拖动时每移动几像素就 seek 一次会让音频卡顿/跳音。
+    property bool   seekPreview: false
+    property double seekPreviewPos: 0
+    // 松手后短暂锚住目标位置：now.json 最长约 1s 才刷新一次，期间回来的旧 pos
+    // 会把进度条/歌词瞬间拽回原处；等新 pos 靠近目标（或超时 3s）再解除。
+    property double seekHoldPos: -1
+    property double seekHoldAt: 0
     property string coverUrl: ""
     property string statusText: ""
 
@@ -421,7 +429,9 @@ Item {
     property string dlRunning: ""      // 正在下载的 key（""=空闲）
     property var    dlQueueView: []     // 给 UI 的队列快照（本地页卡片 + 标签角标）
 
-    readonly property double progress: (duration > 0) ? Math.min(1, timePos / duration) : 0
+    // 界面显示用的位置：拖动预览中跟手指，其余跟真实播放位置。
+    readonly property double displayTimePos: seekPreview ? seekPreviewPos : timePos
+    readonly property double progress: (duration > 0) ? Math.min(1, displayTimePos / duration) : 0
 
     // ============================================================
     // 工具
@@ -883,6 +893,9 @@ Item {
         var idx = Math.max(0, Math.min(queue.length - 1, i))
         queueIndex = idx
         currentSong = queue[idx]
+        seekPreview = false
+        seekPreviewPos = 0
+        seekHoldPos = -1
         timePos = 0
         duration = 0
         lyricLines = []
@@ -1020,6 +1033,9 @@ Item {
         playing = false
         paused = true
         playState = "stopped"
+        seekPreview = false
+        seekPreviewPos = 0
+        seekHoldPos = -1
         timePos = 0
         duration = 0
     }
@@ -1060,12 +1076,37 @@ Item {
         if (queue && queue.length) startAt(queueIndex >= 0 ? queueIndex : 0)
     }
 
-    function seekRatio(r) {
+    // 拖动中/松手后的三条入口。预览只改显示与歌词索引，不动 mpv；提交才 seek。
+    function previewSeek(r) {
         if (duration <= 0) return
-        var t = Math.max(0, Math.min(1, r)) * duration
+        r = Math.max(0, Math.min(1, Number(r) || 0))
+        seekPreview = true
+        seekPreviewPos = r * duration
+        updateLyricIndex()
+    }
+
+    function commitSeek(r) {
+        if (duration <= 0) { seekPreview = false; return }
+        r = Math.max(0, Math.min(1, Number(r) || 0))
+        var t = r * duration
+        seekPreview = false
+        seekPreviewPos = 0
         timePos = t
+        seekHoldPos = t
+        seekHoldAt = Date.now()
         updateLyricIndex()
         mpvCmd(["seek", String(t), "absolute"])
+    }
+
+    function cancelSeek() {
+        if (!seekPreview) return
+        seekPreview = false
+        updateLyricIndex()
+    }
+
+    // 旧入口（点按）：等价于「直接提交到该位置」。
+    function seekRatio(r) {
+        commitSeek(r)
     }
 
     // ============================================================
@@ -1093,13 +1134,23 @@ Item {
         var idx = parseInt(o.index, 10)
         playing = (st === "playing" || st === "loading")
         paused  = (st === "paused")
-        if (typeof o.pos === "number" && o.pos >= 0) timePos = o.pos
+        // 拖动中：位置/歌词以手指为准，不被 now.json 覆盖（切歌/停播时下面会清掉预览）。
+        var held = seekPreview
+        if (!held && seekHoldPos >= 0) {
+            var near = (typeof o.pos === "number" && Math.abs(o.pos - seekHoldPos) <= 2.5)
+            if (near || Date.now() - seekHoldAt > 3000) seekHoldPos = -1
+            else held = true
+        }
+        if (!held && typeof o.pos === "number" && o.pos >= 0) timePos = o.pos
         if (typeof o.dur === "number" && o.dur > 0)   duration = o.dur
 
         // 曲目变了（用户点播 / 自动续播 / lua 跳过取不到链接的曲子）→ 同步并拉歌词封面
         if (idx >= 1 && idx - 1 !== queueIndex && queue && queue[idx - 1]) {
             queueIndex = idx - 1
             currentSong = queue[idx - 1]
+            seekPreview = false
+            seekPreviewPos = 0
+            seekHoldPos = -1
             timePos = 0
             duration = 0
             lyricLines = []
@@ -1119,6 +1170,9 @@ Item {
                        : (r === "user") ? "已停止" : "播放结束"
             playing = false
             paused = true
+            seekPreview = false
+            seekPreviewPos = 0
+            seekHoldPos = -1
             timePos = 0
             duration = 0
         } else if (st === "loading") {
@@ -1268,8 +1322,9 @@ Item {
     function updateLyricIndex() {
         if (!lyricLines.length) { lyricIndex = -1; return }
         var idx = -1
+        var t = displayTimePos
         for (var i = 0; i < lyricLines.length; i++) {
-            if (lyricLines[i].time <= timePos + 0.2) idx = i
+            if (lyricLines[i].time <= t + 0.2) idx = i
             else break
         }
         lyricIndex = idx

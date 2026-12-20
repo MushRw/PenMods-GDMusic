@@ -36,11 +36,43 @@ import "../components" as Components
 //      gdPlayerControls / gdPlayerProgress
 Rectangle {
     id: playerPage
+    objectName: "gdPlayerPage"
     width: 320
     height: 170
     color: Theme.bg
 
     property var controller: null
+
+    // 进度条拖动中（2026-12-20）：控制手柄放大 + 防止重复进入预览分支。
+    property bool dragging: false
+
+    // ---------- 进度条手势（具名函数，MouseArea 只做转发）----------
+    // 写成函数是为了让真机探针能直接走一遍「按下→拖→松手/取消」的状态机；
+    // MouseArea 的 pressed 与只读属性同名、无法在 QML 侧发出信号，塞在处理器里就测不到。
+    // 传入的 mx 是相对进度条左端的 x（MouseArea 与进度条同宽同起点）。
+    function progRatioAt(mx) {
+        var w = progTouch.width
+        if (w <= 0) return 0
+        return Math.max(0, Math.min(1, mx / w))
+    }
+    function progPress(mx) {
+        dragging = true
+        if (controller) controller.previewSeek(progRatioAt(mx))
+    }
+    function progMove(mx) {
+        if (!dragging) return
+        if (controller) controller.previewSeek(progRatioAt(mx))
+    }
+    function progRelease(mx) {
+        if (!dragging) return
+        dragging = false
+        if (controller) controller.commitSeek(progRatioAt(mx))
+    }
+    function progCancel() {
+        if (!dragging) return
+        dragging = false
+        if (controller) controller.cancelSeek()
+    }
 
     // 信息浮层开关（点封面打开，点任意处关闭）。
     // 做成**同页浮层**而不是独立页面 —— 用户明确要求"不要单独做成一个页面"：
@@ -385,7 +417,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.bottom: progBg.top
                 anchors.bottomMargin: 1
-                text: playerPage.controller ? playerPage.controller.fmtTime(playerPage.controller.timePos) : "00:00"
+                text: playerPage.controller ? playerPage.controller.fmtTime(playerPage.controller.displayTimePos) : "00:00"
                 color: Theme.textSub
                 font.pixelSize: 9
             }
@@ -420,25 +452,35 @@ Rectangle {
                 }
 
                 Rectangle {
-                    // 拖动手柄
+                    // 拖动手柄：拖动时放大一点，给「已经抓住了」的视觉反馈
+                    id: progThumb
+                    objectName: "gdPlayerProgThumb"
                     visible: playerPage.controller && playerPage.controller.duration > 0
-                    x: Math.max(0, Math.min(parent.width - 10,
-                         parent.width * (playerPage.controller ? playerPage.controller.progress : 0) - 5))
-                    y: -2
-                    width: 10; height: 12
+                    width: playerPage.dragging ? 14 : 10
+                    height: playerPage.dragging ? 16 : 12
                     radius: 5
                     color: Theme.text
+                    x: Math.max(0, Math.min(parent.width - width,
+                         parent.width * (playerPage.controller ? playerPage.controller.progress : 0) - width / 2))
+                    y: (parent.height - height) / 2
                 }
 
                 MouseArea {
+                    id: progTouch
+                    objectName: "gdPlayerProgTouch"
                     anchors.fill: parent
                     // 上下各放宽 6px：进度条只有 8px 高，手指点不准 —— 视觉不变但可点区更大。
                     anchors.topMargin: -6
                     anchors.bottomMargin: -6
-                    onClicked: {
-                        if (!playerPage.controller) return
-                        playerPage.controller.seekRatio(mouse.x / width)
-                    }
+                    // 拖动过程中别被外层（页面切换手势/父 MouseArea）抢走事件
+                    preventStealing: true
+
+                    // 按下即进入预览（点按也走这里，松手提交 ⇒ 行为与旧 onClicked 一致）
+                    onPressed: playerPage.progPress(mouse.x)
+                    // 拖动：时间文字、进度条、右侧歌词行全部按手指位置实时变化
+                    onPositionChanged: playerPage.progMove(mouse.x)
+                    onReleased: playerPage.progRelease(mouse.x)
+                    onCanceled: playerPage.progCancel()
                 }
             }
         }

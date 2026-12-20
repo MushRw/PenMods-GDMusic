@@ -98,6 +98,41 @@ Item {
                         + " idx=" + r.queueIndex + " (期望 解析播放地址…/0/1)")
             r.queue = q0
 
+            // ---- 进度条拖动预览：拖动中只改显示+歌词，松手才提交 seek ----
+            // 拖动时「旁边歌词跟着变」= 预览位置驱动 lyricIndex，且 now.json 的旧 pos 不能把它拽回去。
+            r.queue = [ { id: "a", name: "A", artist: "x" }, { id: "b", name: "B", artist: "y" } ]
+            r.queueIndex = 1
+            r.lyricLines = [{ time: 0, text: "A", trans: "" }, { time: 10, text: "B", trans: "" },
+                            { time: 20, text: "C", trans: "" }, { time: 30, text: "D", trans: "" }]
+            r.applyNow({ status: "playing", index: 2, pos: 2, dur: 100 })
+            r.previewSeek(0.25)
+            console.log("CHK seek/preview preview=" + r.seekPreview + " display=" + r.displayTimePos
+                        + " timePos=" + r.timePos + " lyr=" + r.lyricIndex
+                        + " (期望 true/25/2/2)")
+            // 拖动期间轮询回来的旧位置不许覆盖预览与歌词
+            r.applyNow({ status: "playing", index: 2, pos: 3, dur: 100 })
+            console.log("CHK seek/guard display=" + r.displayTimePos + " lyr=" + r.lyricIndex
+                        + " timePos=" + r.timePos + " (期望 25/2/2)")
+            // 取消（事件被抢）：回到真实位置对应歌词
+            r.cancelSeek()
+            console.log("CHK seek/cancel preview=" + r.seekPreview + " display=" + r.displayTimePos
+                        + " lyr=" + r.lyricIndex + " (期望 false/2/0)")
+            // 提交：位置锚到目标，随后回来的旧 pos 不把进度/歌词拽回
+            r.previewSeek(0.6)
+            r.commitSeek(0.6)
+            console.log("CHK seek/commit preview=" + r.seekPreview + " timePos=" + r.timePos
+                        + " display=" + r.displayTimePos + " lyr=" + r.lyricIndex
+                        + " (期望 false/60/60/3)")
+            r.applyNow({ status: "playing", index: 2, pos: 3, dur: 100 })
+            console.log("CHK seek/holdOld display=" + r.displayTimePos + " lyr=" + r.lyricIndex
+                        + " (期望 60/3)")
+            r.applyNow({ status: "playing", index: 2, pos: 60.5, dur: 100 })
+            console.log("CHK seek/holdNew display=" + r.displayTimePos + " lyr=" + r.lyricIndex
+                        + " (期望 60.5/3)")
+            r.lyricLines = []
+            r.lyricIndex = -1
+            r.seekHoldPos = -1
+
             // 系统媒体探测：qmlscene 里没有任何原厂上下文属性，
             // 所以这里必须**优雅降级**（不抛异常、state=不可用），
             // 而 device 上同一段代码应当报 mediaPlayerManager=yes。
