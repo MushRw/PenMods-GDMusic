@@ -383,6 +383,12 @@ Item {
     property var    currentSong: null
     property bool   playing: false
     property bool   paused: true
+    // lua now.json 的 status 原值（playing/loading/paused/stopped/idle）。
+    // 不能拿 playing 当「是不是暂停了」的判据：paused 时 playing 也是 false
+    //（applyNow 里 playing = playing||loading），于是 togglePause 会把
+    //「暂停中」误当成「没在播」→ 走 startAt 重新 loadfile，从头播。
+    // 单独留一份原值，让暂停 vs 停播分得开。
+    property string playState: "idle"
     property double timePos: 0
     property double duration: 0
     property string coverUrl: ""
@@ -1013,6 +1019,7 @@ Item {
         pollTimer.stop()
         playing = false
         paused = true
+        playState = "stopped"
         timePos = 0
         duration = 0
     }
@@ -1035,14 +1042,22 @@ Item {
     }
 
     function togglePause() {
-        if (!playing) {
-            // 已停播（或还没开播）→ 从当前曲目重新开播
-            if (queue && queue.length) startAt(queueIndex >= 0 ? queueIndex : 0)
+        // 暂停中 → 继续播放：只解除 mpv 的 pause 属性。
+        // ⛔ 绝不能走 startAt：它会发 gd-load 重新 loadfile，位置回到 0（用户症状：
+        //    暂停后按 ▶ 只能从头开始）。判据必须用 playState，不能用 playing ——
+        //    暂停时 playing 也是 false（见属性声明处）。
+        if (playState === "paused") {
+            paused = false
+            mpvCmd(["set_property", "pause", "false"])
             return
         }
-        var np = !paused
-        paused = np
-        mpvCmd(["set_property", "pause", np ? "true" : "false"])
+        if (playing) {
+            paused = true
+            mpvCmd(["set_property", "pause", "true"])
+            return
+        }
+        // 停播 / 未开播 → 从当前曲目重新开播
+        if (queue && queue.length) startAt(queueIndex >= 0 ? queueIndex : 0)
     }
 
     function seekRatio(r) {
@@ -1074,6 +1089,7 @@ Item {
     function applyNow(o) {
         if (!o) return
         var st = String(o.status || "")
+        if (st.length) playState = st
         var idx = parseInt(o.index, 10)
         playing = (st === "playing" || st === "loading")
         paused  = (st === "paused")
@@ -3513,6 +3529,7 @@ Item {
         pollTimer.stop()
         playing = false
         paused = true
+        playState = "stopped"
         timePos = 0
         duration = 0
         statusText = ""

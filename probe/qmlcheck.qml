@@ -75,6 +75,29 @@ Item {
             r.applyNow({ status: "stopped", reason: "fail", index: -1 })
             console.log("CHK now/fail    status=" + r.statusText)
 
+            // ---- togglePause：暂停后按 ▶ 必须解除 pause，不能走 startAt 从头播 ----
+            // 关键判据是 playState（now.json 原值），不能用 playing —— 暂停时
+            // playing 也是 false，旧逻辑会把它当"没在播"而重新 gd-load。
+            // qmlscene 里没有 shell：startAt 会留下"解析播放地址…" + timePos=0
+            // + queueIndex=入参 这组纯属性痕迹，正好能分辨走了哪条路。
+            var q0 = r.queue
+            r.queue = [ { id: "a", name: "A", artist: "x" }, { id: "b", name: "B", artist: "y" } ]
+            r.queueIndex = 1
+            r.applyNow({ status: "paused", index: 2, pos: 42, dur: 200 })
+            r.togglePause()
+            console.log("CHK pause/resume paused=" + r.paused + " state=" + r.playState
+                        + " pos=" + r.timePos + " idx=" + r.queueIndex
+                        + " (期望 false/paused/42/1)")
+            r.applyNow({ status: "playing", index: 2, pos: 12, dur: 200 })
+            r.togglePause()
+            console.log("CHK pause/pause paused=" + r.paused + " pos=" + r.timePos
+                        + " idx=" + r.queueIndex + " (期望 true/12/1)")
+            r.applyNow({ status: "stopped", reason: "user", index: -1 })
+            r.togglePause()
+            console.log("CHK pause/restart status=" + r.statusText + " pos=" + r.timePos
+                        + " idx=" + r.queueIndex + " (期望 解析播放地址…/0/1)")
+            r.queue = q0
+
             // 系统媒体探测：qmlscene 里没有任何原厂上下文属性，
             // 所以这里必须**优雅降级**（不抛异常、state=不可用），
             // 而 device 上同一段代码应当报 mediaPlayerManager=yes。

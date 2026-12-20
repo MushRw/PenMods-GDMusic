@@ -98,7 +98,9 @@ check(/page\s*=\s*"playlists"/.test(goPl), 'B7 goPlaylists 没有把 page 设成
 
 const opPl = grab(qmlC, 'openPlaylist')
 check(/plCurId\s*=\s*id/.test(opPl),           'B8 openPlaylist 没有设 plCurId')
-check(/backPage\s*=\s*"playlists"/.test(opPl), 'B9 openPlaylist 没把 backPage 设成歌单页（返回会回到意外的地方）')
+check(/page\s*=\s*"playlist"/.test(opPl), 'B9 openPlaylist 没切到歌单详情页')
+// 详情页返回恒走 closePlaylistDetail（硬回 playlists，不依赖 backPage 槽位 —— 见 main.qml:3464 注释），
+// 槽位断言随 2026-10-07 导航重构撤掉，返回正确性由下面 B12 兜住。
 check(/playlistById\(id\)/.test(opPl),         'B10 openPlaylist 没校验歌单是否存在')
 
 const clPl = grab(qmlC, 'closePlaylistDetail')
@@ -121,7 +123,11 @@ const PRELUDE = [
     'var playlists = [], plCurId = "", plNewType = ""',
     'var playlistMax = 20, playlistSongMax = 300, playlistNameMax = 24',
     'var source = "netease"',
-    'var queue = [], page = "", playerBackPage = "", idxHit = -1, saveCalls = 0, warns = []',
+    'var queue = [], page = "", idxHit = -1, saveCalls = 0, warns = []',
+    // 导航层（2026-10-07 重构：gotoPlayer → navEnter）：槽位与两张表跟 main.qml 同源
+    'var settingsBackPage = "", playerBackPage = "", backPage = ""',
+    'var navDownstream = ({ "player": ["queue"], "settings": ["login"] })',
+    'var navFallback = ({ "player": "search", "settings": "playlists", "addpick": "search" })',
     'var toast = { last: "", show: function (m) { this.last = String(m) } }',
     'var editTarget = ""',
     'var keyboard = { opened: null, calls: 0, open: function (t) { this.opened = t; this.calls++ } }',
@@ -144,6 +150,11 @@ const PRELUDE = [
     grab(qmlC, 'playlistTypeText'),
     grab(qmlC, 'localFileOf'),
     grab(qmlC, 'plToast'),
+    grab(qmlC, 'navGet'),
+    grab(qmlC, 'navSet'),
+    grab(qmlC, 'navOriginOk'),
+    grab(qmlC, 'navWouldCycle'),
+    grab(qmlC, 'navEnter'),
     grab(qmlC, 'gotoPlayer'),
     grab(qmlC, 'playPlaylist'),
     grab(qmlC, 'playPlaylistUI'),

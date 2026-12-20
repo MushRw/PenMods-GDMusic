@@ -61,6 +61,7 @@ const body = ['songKeyOf', 'plKeyOf', 'copySong', 'clonePlaylists',
               'createPlaylist', 'renamePlaylist', 'deletePlaylist',
               'addSongToPlaylist', 'removeSongFromPlaylist', 'removeSongAt', 'playPlaylist',
               'gotoPlayer',
+              'navGet', 'navSet', 'navOriginOk', 'navWouldCycle', 'navEnter',
               'sanitizeName', 'localNameFor', 'localPathFor', 'mappedPathFor',
               'findLocal', 'resolveEntry']
     .map(grab).join('\n\n')
@@ -81,7 +82,10 @@ var playlistSongMax = ${SONG_MAX};
 var playlistNameMax = ${NAME_MAX};
 var queue = [];
 var page = "";
-var playerBackPage = "";
+// 2026-10-07 起 gotoPlayer 走 navEnter（导航模型重构），沙箱要带上它的槽位与表
+var settingsBackPage = "", playerBackPage = "", backPage = "";
+var navDownstream = { "player": ["queue"], "settings": ["login"] };
+var navFallback = { "player": "search", "settings": "playlists", "addpick": "search" };
 var idxHit = -1, saveCalls = 0, warns = [];
 var console = { warn: function (m) { warns.push(String(m)) },
                 log:  function () {} };

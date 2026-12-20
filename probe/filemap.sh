@@ -19,13 +19,14 @@ for f in "$QML" "$LOCALPAGE" "$MATCHPAGE" "$QMLDIR"; do
     [ -f "$f" ] || { echo "找不到 $f"; exit 1; }
 done
 
-"$NODE" - "$QML" "$LOCALPAGE" "$QMLDIR" <<'JS'
+"$NODE" - "$QML" "$LOCALPAGE" "$QMLDIR" "$MATCHPAGE" <<'JS'
 'use strict'
 const fs = require('fs')
-const [qmlPath, localPagePath, qmldirPath] = process.argv.slice(2)
+const [qmlPath, localPagePath, qmldirPath, matchPagePath] = process.argv.slice(2)
 const src = fs.readFileSync(qmlPath, 'utf8')
 const localPageSrc = fs.readFileSync(localPagePath, 'utf8')
 const qmldirSrc = fs.readFileSync(qmldirPath, 'utf8')
+const matchPageSrc = fs.readFileSync(matchPagePath, 'utf8')
 
 // 去掉整行注释：注释里的花括号会把下面的「括号配平」截取法带偏。
 const clean = src.replace(/^[ \t]*\/\/.*$/gm, '')
@@ -262,7 +263,7 @@ ok(/rec\.matched/.test(localPageSrc), 'LocalPage 显示 matched 徽标')
 ok(/MatchPage 1\.0 pages\/MatchPage\.qml/.test(qmldirSrc), 'qmldir 登记了 MatchPage')
 ok(/Pages\.MatchPage\s*\{/.test(clean), 'main.qml 实例化了 Pages.MatchPage')
 ok(/page\s*===\s*"match"/.test(clean), 'MatchPage 的 visible 绑在 page === "match"')
-ok(/backPage\s*=\s*"local"/.test(grab('openMatch')), 'openMatch 记住返回目标是本地页')
+ok(/onBackClicked[^\n]*closeMatch/.test(matchPageSrc), 'MatchPage 返回按钮调 closeMatch（固定回本地页）')
 ok(/page\s*=\s*"match"/.test(grab('openMatch')), 'openMatch 真的切到匹配页')
 ok(/page\s*=\s*"local"/.test(grab('closeMatch')), 'closeMatch 回本地页')
 ok(/refreshLocal\s*\(/.test(grab('bindMatch')), '绑定后刷新本地页（徽标立刻变）')

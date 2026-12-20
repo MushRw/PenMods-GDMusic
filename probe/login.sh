@@ -447,12 +447,16 @@ console.log('=== F. 同步性能与可取消（2026-10-03 卡死事故）===')
   console.log('')
   console.log('=== G. 导航：设置页返回不复发 ===')
   const nav = grab('goBack')
-  ok(/settingsBackPage/.test(grab('openSettings')), 'openSettings 记住来处 settingsBackPage')
+  ok(/navEnter\(\s*"settings"\s*\)/.test(grab('openSettings')), 'openSettings 走 navEnter 记来处（统一入口）')
+  ok(/settingsBackPage\s*=\s*v/.test(grab('navSet')), '设置页来处槽位仍写 settingsBackPage')
+  ok(/settingsBackPage/.test(grab('navGet')), '设置页读回本页的槽位是 settingsBackPage')
   // ⚠️ 只查 openLogin 的**函数体**，别查全文：解释这个坑的注释里必然出现
   //    `backPage = "settings"` 这串，全文匹配会永远红（探针自己骗自己）。
   ok(!/backPage/.test(grab('openLogin')), 'openLogin 不再污染 backPage（污染源已拔除）')
   ok(/page === "login"/.test(nav) && /page = "settings"/.test(nav), '登录页返回 → 设置页')
-  ok(/settingsBackPage/.test(nav), '设置页返回 → 进设置前的那个页（不是它自己）')
+  ok(/navLeave\(\s*"settings"\s*\)/.test(nav), '设置页返回 → navLeave("settings")（按来处退回）')
+  ok(/navOriginOk/.test(grab('navLeave')) && /navFallback/.test(grab('navLeave')),
+     '返回时校验来处（非法退 fallback，绝不原地不动）')
 }
 
 console.log('')

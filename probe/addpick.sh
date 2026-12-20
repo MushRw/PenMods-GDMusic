@@ -177,6 +177,7 @@ const PRELUDE = [
     grab(qmlC, 'navGet'),
     grab(qmlC, 'navSet'),
     grab(qmlC, 'navOriginOk'),
+    grab(qmlC, 'navWouldCycle'),
     grab(qmlC, 'navEnter'),
     grab(qmlC, 'navLeave'),
     grab(qmlC, 'openAddPick'),
