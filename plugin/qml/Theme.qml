@@ -15,12 +15,16 @@ QtObject {
     readonly property color card:   "#1AFFFFFF"   // 10% 白
     readonly property color cardHi: "#2EFFFFFF"   // 18% 白
     readonly property color line:   "#38FFFFFF"   // 22% 白：细分隔/描边
+    readonly property color hairline: "#16FFFFFF" // 8.6% 白：卡片描边/弱分隔（比 line 更轻）
+    readonly property color rowEven: "#0DFFFFFF"  // 5% 白：列表偶数行
+    readonly property color rowOdd:  "#00000000"  // 透明：列表奇数行（让渐变底透出来）
     readonly property color popup:  "#F2131722"   // 浮层（近实底，保证文字可读）
     readonly property color toast:  "#ED12161F"
 
     readonly property color text:      "#F5F8FD"
     readonly property color textSub:   "#AEB9CA"
     readonly property color accent:    "#509DEB"
+    readonly property color accentPress: "#3F86D8"   // 主按钮按下态（比 accent 深一档）
     readonly property color accent2:   "#13B876"
     readonly property color warn:      "#FF8B20"
     readonly property color danger:    "#F03043"

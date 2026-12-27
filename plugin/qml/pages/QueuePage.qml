@@ -55,7 +55,7 @@ Rectangle {
             readonly property var rec: modelData
             readonly property bool isCur: index === (queuePage.controller ? queuePage.controller.queueIndex : -1)
 
-            color: isCur ? Theme.cardHi : (index % 2 ? Theme.bg : Theme.card)
+            color: isCur ? Theme.cardHi : (index % 2 ? Theme.rowOdd : Theme.rowEven)
 
             // 当前正在播的那首：左侧一条 accent 竖条。只用颜色区分不够 ——
             // 320×170 上一行只有 34px 高，深色差比纯色带更容易被一眼看到。

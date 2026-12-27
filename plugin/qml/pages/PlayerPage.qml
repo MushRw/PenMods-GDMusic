@@ -176,8 +176,12 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             width: playerPage.coverSize
             height: playerPage.coverSize
-            radius: 5
-            color: Theme.card
+            radius: 6
+            // 无封面占位：冷蓝渐变玻璃卡（比纯灰卡片更像"唱片位"）；有封面时被 Image 完整盖住
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(0.31, 0.62, 0.92, 0.38) }
+                GradientStop { position: 1.0; color: Qt.rgba(0.31, 0.62, 0.92, 0.10) }
+            }
             border.color: Theme.line
             border.width: 1
             clip: true
@@ -212,8 +216,10 @@ Rectangle {
                     var s = playerPage.controller && playerPage.controller.currentSong
                     return (s && s.name) ? String(s.name).substring(0, 1) : ""
                 }
-                color: Theme.textSub
-                font.pixelSize: 22
+                color: Theme.text
+                opacity: 0.88
+                font.pixelSize: 24
+                font.bold: true
             }
         }
 
@@ -281,8 +287,14 @@ Rectangle {
             id: lyricBox
             objectName: "gdPlayerLyricBox"
             anchors.fill: parent
-            radius: Theme.radius
-            color: Theme.card
+            radius: 6
+            // 毛玻璃卡片：上亮下暗的微渐变 + 8% 白细描边（比单一 10% 白块更有层级）
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.115) }
+                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.05) }
+            }
+            border.color: Theme.hairline
+            border.width: 1
             clip: true
 
             // 歌词数据：有播放状态文案（加载中/取流失败…）时优先显示状态，不出歌词。
@@ -381,6 +393,41 @@ Rectangle {
                 }
             }
 
+            // 上下边缘渐隐蒙版：滚动列表在框边会切出半行字（像被裁断的纸条）。
+            // 用与卡片同色的 14px 竖直渐变把这半行盖掉，只留中间可读区域。
+            // ⚠️ 颜色是按「页面渐变底(@y=32..48 / 118..134) + 卡片白色 alpha」实算的：
+            //    上 #38455A、下 #1B212C。改了页面渐变或卡片 alpha 要同步重算，
+            //    否则蒙版会变成一条看得见的色带。位置随 anchors 走，不写死坐标。
+            // 只盖在卡片内（离边框 1px），不碰那圈细描边；空态文字在中间，不受影响。
+            Rectangle {
+                objectName: "gdLyricFadeTop"
+                anchors.top: parent.top
+                anchors.topMargin: 1
+                anchors.left: parent.left
+                anchors.leftMargin: 1
+                width: parent.width - 2
+                height: 14
+                radius: 5
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#FF38455A" }
+                    GradientStop { position: 1.0; color: "#0038455A" }
+                }
+            }
+            Rectangle {
+                objectName: "gdLyricFadeBottom"
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 1
+                anchors.left: parent.left
+                anchors.leftMargin: 1
+                width: parent.width - 2
+                height: 14
+                radius: 5
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#001B212C" }
+                    GradientStop { position: 1.0; color: "#FF1B212C" }
+                }
+            }
+
             // 空态 / 状态文案（暂无歌词、加载中、取流失败…）
             Text {
                 objectName: "gdLyricEmpty"
@@ -422,8 +469,9 @@ Rectangle {
             width: 8
             height: parent.height
             radius: 4
-            color: Theme.cardHi
-            border.color: Theme.line
+            // 把手用淡强调蓝（而不是灰色卡）：一眼看出"这是可拉出来的边条"
+            color: Qt.rgba(0.31, 0.62, 0.92, 0.22)
+            border.color: Qt.rgba(0.31, 0.62, 0.92, 0.55)
             border.width: 1
 
             // 向右的小尖角：暗示「点这里把封面拉出来」
@@ -482,7 +530,9 @@ Rectangle {
                 width: playerPage.ctrlBtnW
                 height: playerPage.ctrlBtnH
                 kind: (playerPage.controller && !playerPage.controller.paused) ? "pause" : "play"
-                tint: Theme.accent
+                // 主按钮：实心强调色 + 白图标（三个键里唯一的主操作，视觉焦点）
+                primary: true
+                tint: "#FFFFFF"
                 onClicked: if (playerPage.controller) playerPage.controller.togglePause()
             }
             Components.IconButton {
@@ -515,8 +565,9 @@ Rectangle {
                 anchors.bottom: progBg.top
                 anchors.bottomMargin: 1
                 text: playerPage.controller ? playerPage.controller.fmtTime(playerPage.controller.displayTimePos) : "00:00"
-                color: Theme.textSub
-                font.pixelSize: 9
+                // 已播放时间用亮色（主信息），总时长用次级灰：两个时间同一行也有主次
+                color: Theme.text
+                font.pixelSize: 10
             }
 
             Text {
@@ -527,7 +578,7 @@ Rectangle {
                 anchors.bottomMargin: 1
                 text: playerPage.controller ? playerPage.controller.fmtTime(playerPage.controller.duration) : "00:00"
                 color: Theme.textSub
-                font.pixelSize: 9
+                font.pixelSize: 10
             }
 
             Rectangle {
@@ -540,12 +591,19 @@ Rectangle {
                 height: 8
                 radius: 4
                 color: Theme.card
+                border.color: Theme.hairline
+                border.width: 1
 
                 Rectangle {
                     width: parent.width * (playerPage.controller ? playerPage.controller.progress : 0)
                     height: parent.height
                     radius: 4
-                    color: Theme.accent
+                    // 已播放段：左浅右深的蓝渐变，比单色条多一点"有进度"的光泽
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#72B4F8" }
+                        GradientStop { position: 1.0; color: Theme.accent }
+                    }
                 }
 
                 Rectangle {
@@ -557,6 +615,8 @@ Rectangle {
                     height: playerPage.dragging ? 16 : 12
                     radius: 5
                     color: Theme.text
+                    border.color: Qt.rgba(0, 0, 0, 0.28)
+                    border.width: 1
                     x: Math.max(0, Math.min(parent.width - width,
                          parent.width * (playerPage.controller ? playerPage.controller.progress : 0) - width / 2))
                     y: (parent.height - height) / 2
@@ -624,8 +684,12 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: 118
             height: 118
-            radius: 6
-            color: Theme.card
+            radius: 8
+            // 与小封面同一套占位样式（冷蓝渐变玻璃卡），有封面时被 Image 盖住
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(0.31, 0.62, 0.92, 0.38) }
+                GradientStop { position: 1.0; color: Qt.rgba(0.31, 0.62, 0.92, 0.10) }
+            }
             border.color: Theme.line
             border.width: 1
             clip: true
@@ -649,8 +713,10 @@ Rectangle {
                     var s = playerPage.controller && playerPage.controller.currentSong
                     return (s && s.name) ? String(s.name).substring(0, 1) : ""
                 }
-                color: Theme.textSub
+                color: Theme.text
+                opacity: 0.88
                 font.pixelSize: 44
+                font.bold: true
             }
         }
 

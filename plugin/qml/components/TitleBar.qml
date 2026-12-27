@@ -95,7 +95,9 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         text: bar.title
         color: Theme.text
-        font.pixelSize: Theme.pxTitle
+        // 播放页要放 6 个动作键（模式/收起/下载/加歌单/队列/设置），标题区只剩约 80px：
+        // 14px 时「正在播放」宽 56px，左右各留 11px 呼吸；15px 时只剩 7px，看着贴脸。
+        font.pixelSize: 14
         font.bold: true
         elide: Text.ElideRight
         horizontalAlignment: Text.AlignHCenter
@@ -171,7 +173,8 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: 4
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 4
+        // 4 → 3：播放页 6 个键横排时省出 5px 给标题区（按钮本身仍是 30×28 不小）。
+        spacing: 3
 
         // ---------- 播放页动作（仅播放页显示）----------
         // 这几个原来在播放页右侧竖排；2026-10-07 按 A1 布局挪到顶栏，把宽度让给歌词。

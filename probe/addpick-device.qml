@@ -277,11 +277,20 @@ Item {
                 it.currentSong = root.onlineSong
                 it.openPlayer()
                 ok(it.page === "player", "8a 播放页已显示")
-                var ab = findByName(it, "gdPlayerAddBtn")
+                // 🔴 不能用 findByName：TitleBar 被 10 个页面各实例化一次，每个都带
+                //    gdPlayerAddBtn（其余页面的 visible=false）⇒ findByName 拿到的是树里
+                //    第一个（搜索页那个隐藏的），尺寸对不上、点它也不会有任何反应（8f 假 BAD）。
+                //    与 geom-player.qml 的 findVisibleByName 同一教训。
+                var ab = null
+                var allAdd = findAllByName(it, "gdPlayerAddBtn", [])
+                for (var ai = 0; ai < allAdd.length; ai++) {
+                    if (allAdd[ai].visible) { ab = allAdd[ai]; break }
+                }
                 ok(!!ab, "8b ★ 播放页有 ＋ 按钮（不依赖长按的兜底入口）")
                 if (ab) {
-                    ok(Math.abs(ab.width - 36) < 0.5 && Math.abs(ab.height - 32) < 0.5,
-                       "8c ＋ 按钮尺寸 36×32（实际 " + ab.width + "×" + ab.height + "）")
+                    // 2026-10-07 播放页动作挪顶栏后按钮是 30×28（顶栏只有 32 高，塞不下 36×32）
+                    ok(Math.abs(ab.width - 30) < 0.5 && Math.abs(ab.height - 28) < 0.5,
+                       "8c ＋ 按钮尺寸 30×28（实际 " + ab.width + "×" + ab.height + "）")
                     var p = ab.mapToItem(it, ab.width, ab.height)
                     ok(p.x <= 316, "8d ＋ 按钮没超出屏幕（右边界 " + Math.round(p.x) + "）")
                     // Canvas 的 plus 分支有没有真的画（onPaint 报错会被 warning 抓到，这里兜一道）

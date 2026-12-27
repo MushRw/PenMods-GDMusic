@@ -123,7 +123,7 @@ Rectangle {
             width: list.width
             // 30（不是别处的 34）：本页多出「来源行 + 底部栏」两条，行高压一压才够看 3 行
             height: 30
-            color: (addable && rowArea.pressed) ? Theme.cardHi : (index % 2 ? Theme.bg : Theme.card)
+            color: (addable && rowArea.pressed) ? Theme.cardHi : (index % 2 ? Theme.rowOdd : Theme.rowEven)
 
             property var entry: modelData
             readonly property bool addable: !!(entry && entry.state === "ok")

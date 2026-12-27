@@ -49,7 +49,14 @@ Rectangle {
         y: 32
         width: parent.width
         height: 28
-        color: Theme.bg
+        // 半透明玻璃条（原来的实色 Theme.bg 会在渐变底上切成一条扁平黑带）
+        color: Theme.card
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 1
+            color: Theme.hairline
+        }
 
         // 「播放全部」= IconButton 的 Canvas 三角 + 一行文字。
         // 不用 "▶" 这种字形：设备字体里 U+25xx 那批基本没字形，会显示成豆腐块
@@ -144,7 +151,7 @@ Rectangle {
         delegate: Rectangle {
             width: list.width
             height: 34
-            color: itemArea.pressed ? Theme.cardHi : (index % 2 ? Theme.bg : Theme.card)
+            color: itemArea.pressed ? Theme.cardHi : (index % 2 ? Theme.rowOdd : Theme.rowEven)
 
             property var song: modelData
             property bool confirming: false

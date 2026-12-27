@@ -176,7 +176,7 @@ Rectangle {
         delegate: Rectangle {
             width: list.width
             height: 34
-            color: itemArea.pressed ? Theme.cardHi : (index % 2 ? Theme.bg : Theme.card)
+            color: itemArea.pressed ? Theme.cardHi : (index % 2 ? Theme.rowOdd : Theme.rowEven)
 
             property var rec: modelData
             property bool confirming: false

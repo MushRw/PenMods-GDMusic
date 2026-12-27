@@ -9,8 +9,12 @@ Rectangle {
     width: 36
     height: 32
     radius: Theme.radius
-    color: area.pressed ? Theme.line : Theme.card
-    border.color: Theme.line
+    // 主按钮（播放页的播放/暂停）：实心强调色底 + 白图标，让视觉焦点落在"最常按的那一个"上。
+    // 其余按钮保持半透明玻璃底（card + line 描边），主次一眼可分。
+    property bool primary: false
+    color: area.pressed ? (btn.primary ? Theme.accentPress : Theme.line)
+                        : (btn.primary ? Theme.accent : Theme.card)
+    border.color: btn.primary ? Qt.rgba(1, 1, 1, 0.22) : Theme.line
     border.width: 1
 
     property string kind: "play"        // play | pause | prev | next | download | queue | plus | modeOrder | modeLoop | modeSingle | modeShuffle | collapse | expand
