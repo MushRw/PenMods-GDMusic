@@ -99,11 +99,13 @@ Rectangle {
                 ctx.moveTo(4.5, 10); ctx.lineTo(15.5, 10);
                 ctx.stroke();
             } else if (k === "modeOrder") {
-                // 顺序播放：一条向右的箭头 + 末端竖线（放到末尾就停）
+                // 顺序播放（2026-12-27 改版）：最上面一条带右箭头的横线，下面两条横线
+                // （"从上往下逐条播" 的清单意象，和队列键的三条横线区分开：顶行变箭头）
                 ctx.beginPath();
-                ctx.moveTo(4, 10); ctx.lineTo(13, 10);
-                ctx.moveTo(10.5, 7.5); ctx.lineTo(13, 10); ctx.lineTo(10.5, 12.5);
-                ctx.moveTo(16, 6.5); ctx.lineTo(16, 13.5);
+                ctx.moveTo(4.5, 5.5); ctx.lineTo(15.5, 5.5);
+                ctx.moveTo(12.8, 3.2); ctx.lineTo(15.5, 5.5); ctx.lineTo(12.8, 7.8);
+                ctx.moveTo(4.5, 10);   ctx.lineTo(15.5, 10);
+                ctx.moveTo(4.5, 14.5); ctx.lineTo(15.5, 14.5);
                 ctx.stroke();
             } else if (k === "modeLoop") {
                 // 列表循环：上箭头向右、下箭头向左，围成环
