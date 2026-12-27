@@ -17,7 +17,7 @@ Rectangle {
     border.color: btn.primary ? Qt.rgba(1, 1, 1, 0.22) : Theme.line
     border.width: 1
 
-    property string kind: "play"        // play | pause | prev | next | download | queue | plus | modeOrder | modeLoop | modeSingle | modeShuffle | collapse | expand
+    property string kind: "play"        // play | pause | prev | next | download | queue | plus | modeOrder | modeLoop | modeSingle | modeShuffle
     property color tint: Theme.text
     // 画布尺寸。默认 20（播放页 36×32 用），顶栏按钮只有 30×28 ⇒ 传 16 与同排其它图标一致。
     // ⚠️ 所有绘制坐标都按 20×20 写死，所以画布变小必须**等比缩放**，否则图形会溢出画布
@@ -133,22 +133,6 @@ Rectangle {
                 ctx.moveTo(4, 14.5);
                 ctx.bezierCurveTo(9, 14.5, 11, 5.5, 16, 5.5);
                 ctx.moveTo(13.6, 3.8); ctx.lineTo(16, 5.5); ctx.lineTo(13.6, 7.4);
-                ctx.stroke();
-            } else if (k === "collapse") {
-                // 收起侧栏：左侧一个「[」形侧栏框 + 指向框内的左箭头。
-                // 为什么不用「竖线 + 左箭头」（|←）：和模式键「顺序播放」的 →| 是镜像，
-                // 16px 下两枚灰色图标并排容易看混 —— 框形轮廓能一眼和模式键区分开。
-                ctx.beginPath();
-                ctx.moveTo(9.5, 4); ctx.lineTo(4.5, 4); ctx.lineTo(4.5, 16); ctx.lineTo(9.5, 16);
-                ctx.moveTo(15.5, 10); ctx.lineTo(8.5, 10);
-                ctx.moveTo(11, 7.5); ctx.lineTo(8.5, 10); ctx.lineTo(11, 12.5);
-                ctx.stroke();
-            } else if (k === "expand") {
-                // 展开侧栏：同样的「[」形侧栏框 + 指向框外的右箭头（封面/歌名从左侧滑回来）
-                ctx.beginPath();
-                ctx.moveTo(9.5, 4); ctx.lineTo(4.5, 4); ctx.lineTo(4.5, 16); ctx.lineTo(9.5, 16);
-                ctx.moveTo(8.5, 10); ctx.lineTo(15.5, 10);
-                ctx.moveTo(13, 7.5); ctx.lineTo(15.5, 10); ctx.lineTo(13, 12.5);
                 ctx.stroke();
             }
         }

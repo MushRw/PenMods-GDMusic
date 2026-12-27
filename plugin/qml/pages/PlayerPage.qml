@@ -123,8 +123,6 @@ Rectangle {
                     && playerPage.controller.queue.length > 1) ? Theme.accent : Theme.textSub
         playMode: playerPage.controller ? playerPage.controller.playMode : "order"
         onModeClicked: if (playerPage.controller) playerPage.controller.cyclePlayMode()
-        coverCollapsed: playerPage.collapsed
-        onCollapseClicked: if (playerPage.controller) playerPage.controller.toggleCoverCollapsed()
         onBackClicked: if (playerPage.controller) playerPage.controller.goPlayerBack()
         onSettingsClicked: if (playerPage.controller) playerPage.controller.openSettings()
         onDownloadClicked: if (playerPage.controller)
@@ -447,37 +445,46 @@ Rectangle {
         }
     }
 
-    // ---------- 收起态的左缘把手（2026-12-27）----------
-    // 封面/歌名收走后，屏幕左缘留一条 8px 的竖条（正好占 gap，不压歌词），
-    // 点它即可把封面/歌名拉回来。
-    // 点击热区宽 24（向右多给 16px，手指好按）：歌词 ListView 是 interactive:false
-    // 不吃鼠标事件，所以热区伸进歌词框左缘不会和别的控件抢。
-    // ⚠️ 必须声明在 middle 之后（QML 后声明在上层）才点得到；声明在 bottomArea 之前
-    //    （它只占内容区 32..134，与底部条 134..170 本来也不重叠）。
+    // ---------- 左缘把手：收起/展开的统一入口（2026-12-27）----------
+    // 封面/歌名展开时，把手占着屏幕左缘的 gap（0..8），封面从 x=8 开始，互不重叠；
+    // 收走后它留在原地——点一下收起，再点一下拉回（顶栏不再放收起键）。
+    // 点击热区：收起态可向右伸到 24（覆盖一点歌词左缘，歌词 ListView 是
+    //   interactive:false 不吃鼠标事件）；展开态只留 8（再宽会挡住封面「点开信息」的热区）。
     Item {
         id: collapseHandle
         objectName: "gdPlayerCollapseHandle"
-        visible: playerPage.collapsed
         x: 0
         width: 24
         anchors.top: contentArea.top
         anchors.bottom: contentArea.bottom
 
+        // 把手高度 64（内容区 102）：比歌词框矮一截，上下露出歌词框的圆角，
+        // 像一张别在侧边的书签，而不是一根顶天立地的分割线。
         Rectangle {
             id: handleBar
             objectName: "gdPlayerCollapseHandleBar"
-            width: 8
-            height: parent.height
+            anchors.verticalCenter: parent.verticalCenter
+            width: 8 + radius
+            height: 64
+            // 往左多出 radius：贴屏幕的一边（左侧）圆角落在屏幕外 ⇒ 贴边是直角，
+            // 只有朝歌词的一侧（右侧）是圆角。Rectangle 不支持分角 radius（Qt 5）。
+            x: -radius
             radius: 4
-            // 把手用淡强调蓝（而不是灰色卡）：一眼看出"这是可拉出来的边条"
-            color: Qt.rgba(0.31, 0.62, 0.92, 0.22)
-            border.color: Qt.rgba(0.31, 0.62, 0.92, 0.55)
+            color: Qt.rgba(0.31, 0.62, 0.92, playerPage.collapsed ? 0.22 : 0.14)
+            border.color: Qt.rgba(0.31, 0.62, 0.92, playerPage.collapsed ? 0.55 : 0.40)
             border.width: 1
 
-            // 向右的小尖角：暗示「点这里把封面拉出来」
+            // 尖角方向：展开态朝左（点了收起），收起态朝右（点了拉出）。
+            // 画在可见区（屏幕 0..8）的中间：bar 本地 x 4..12 才是可见的 8px。
             Canvas {
-                anchors.centerIn: parent
+                id: handleArrow
+                objectName: "gdPlayerCollapseArrow"
+                property bool collapsed: playerPage.collapsed
+                x: 4
                 width: 8; height: 12
+                anchors.verticalCenter: parent.verticalCenter
+                onCollapsedChanged: requestPaint()
+                Component.onCompleted: requestPaint()
                 onPaint: {
                     var ctx = getContext("2d");
                     ctx.clearRect(0, 0, width, height);
@@ -486,7 +493,11 @@ Rectangle {
                     ctx.lineCap = "round";
                     ctx.lineJoin = "round";
                     ctx.beginPath();
-                    ctx.moveTo(2.5, 2); ctx.lineTo(5.5, 6); ctx.lineTo(2.5, 10);
+                    if (collapsed) {
+                        ctx.moveTo(2.5, 2); ctx.lineTo(5.5, 6); ctx.lineTo(2.5, 10);
+                    } else {
+                        ctx.moveTo(5.5, 2); ctx.lineTo(2.5, 6); ctx.lineTo(5.5, 10);
+                    }
                     ctx.stroke();
                 }
             }
@@ -494,7 +505,10 @@ Rectangle {
 
         MouseArea {
             objectName: "gdPlayerCollapseHandleTap"
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: playerPage.collapsed ? parent.width : 8
             onClicked: if (playerPage.controller) playerPage.controller.toggleCoverCollapsed()
         }
     }

@@ -34,8 +34,6 @@ Rectangle {
     property color queueTint: Theme.textSub
     // 播放模式键（与播放页动作同组显示）：图标随当前模式变化
     property string playMode: "order"
-    // 左侧「封面 + 歌名」是否已收至侧边：控制收起/展开键的图标
-    property bool coverCollapsed: false
 
     signal backClicked()
     signal settingsClicked()
@@ -46,7 +44,6 @@ Rectangle {
     signal addClicked()
     signal queueClicked()
     signal modeClicked()
-    signal collapseClicked()
 
     // 返回
     Rectangle {
@@ -180,22 +177,7 @@ Rectangle {
         // 这几个原来在播放页右侧竖排；2026-10-07 按 A1 布局挪到顶栏，把宽度让给歌词。
         // 尺寸与同排其它顶栏键一致（30×28）—— 顶栏高度只有 32，塞不下 36×32。
         // 图标沿用 IconButton 的 Canvas 绘制（不依赖设备字体，缺字形就是豆腐块）。
-        //
-        // 收起/展开左侧「封面 + 歌名」（2026-12-27）：收起后歌词区向左扩到贴边。
-        // 放动作组最左（布局类动作，与播放操作区分开）；收起态用强调色高亮，
-        // 一眼能看出「当前封面是收起来的」。
-        IconButton {
-            id: collapseBtn
-            objectName: "gdPlayerCollapseBtn"
-            width: 30; height: 28
-            iconSize: 16
-            kind: bar.coverCollapsed ? "expand" : "collapse"
-            tint: bar.coverCollapsed ? Theme.accent : Theme.textSub
-            visible: bar.showActions
-            onClicked: bar.collapseClicked()
-        }
-
-        // 播放模式：顺序 → 列表循环 → 单曲循环 → 随机 轮换。
+        //        // 播放模式：顺序 → 列表循环 → 单曲循环 → 随机 轮换。
         // 放在最左（动作组里最不常用的位置），底色/图标区分当前模式：
         // 顺序用次级色，其余循环/随机模式用强调色，一眼能看出"现在不是顺序播放"。
         IconButton {

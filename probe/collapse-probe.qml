@@ -1,19 +1,18 @@
 import QtQuick 2.12
 
-// 播放页「封面 + 歌名收至侧边」探针（2026-12-27）
+// 播放页「封面 + 歌名收至侧边」探针（2026-12-27，2026-12-27 改版：只用左缘把手切换）
 //
-// 钉住 6 件事：
+// 钉住 7 件事：
 //   ① 展开态几何不变：左列 x=8（宽 68）、歌词列 x=84、歌词框 228 宽
-//   ② 顶栏「收起」键存在、只在播放页显示、在顶栏内且不与其它键/标题重叠；标题不被挤截断
-//   ③ 点收起键（走完整条链 btn.clicked → 信号 → controller）后：
-//      左列滑出屏幕（right ≤ 0、opacity 0）、歌词列 x=8、歌词框 304 宽（增益 ≥ 60）
-//   ④ 收起态左缘把手出现、宽 8 正好占 gap 不压歌词；点把手能把封面/歌名拉回来
-//   ⑤ 展开后几何/按钮/把手全部还原
-//   ⑥ coverCollapsed 持久化往返（saveSettings → loadSettings 读得回）
+//   ② 顶栏不再有收起键（gdPlayerCollapseBtn 不存在）；标题不被挤截断
+//   ③ 左缘把手两态常驻：展开态也看得见、贴屏幕左缘占 8px gap、高 64 < 歌词框 102 且垂直居中、
+//      左侧贴边为直角（圆角离屏：bar.x + radius ≤ 0）、不压歌词也不挡封面热区
+//   ④ 点把手（展开态）→ 收起：左列滑出屏幕、歌词列 x=8、歌词框 304 宽、箭头朝右、热区扩到 24
+//   ⑤ 点把手（收起态）→ 展开：几何还原、箭头朝左、热区收回 8
+//   ⑥ 顶栏只剩 5 个键时标题更宽裕
+//   ⑦ coverCollapsed 持久化往返（saveSettings → loadSettings 读得回）
 //
 // ⚠️ 必须跨帧读：左列/歌词列 x 与 opacity 有 180ms 动画，每步等 4 拍（400ms）再量。
-// ⚠️ 按钮用 findVisibleByName：TitleBar 被 10 个页面各实例化一次（见 geom-player 注释），
-//    但只有播放页的 showActions=true ⇒ 只有播放页那个按钮 visible=true。
 Item {
     id: root
     width: 320
@@ -24,7 +23,6 @@ Item {
     property int step: 0
     property int wait: 0
     property real expW: 0
-    property var btn: null
 
     function ok(cond, label) {
         if (cond) { pass++; console.log("  OK   " + label) }
@@ -71,7 +69,39 @@ Item {
         if (!r) { console.log("     " + tag + " = MISSING"); return }
         console.log("     " + tag + ": x=" + Math.round(r.x) + " y=" + Math.round(r.y)
                     + " w=" + Math.round(r.w) + " h=" + Math.round(r.h)
-                    + " right=" + Math.round(r.r))
+                    + " right=" + Math.round(r.r) + " bottom=" + Math.round(r.b))
+    }
+
+    // 把手通用断言（两态共用的部分）
+    function checkHandle(it, stateName, lyr) {
+        var handle = findByName(it, "gdPlayerCollapseHandle")
+        ok(!!handle && handle.visible === true, stateName + "：左缘把手可见")
+        var hbar = rectOf(findByName(it, "gdPlayerCollapseHandleBar"))
+        var htap = rectOf(findByName(it, "gdPlayerCollapseHandleTap"))
+        show("handleBar", hbar)
+        show("handleTap", htap)
+        ok(!!hbar && Math.abs(hbar.r - 8) < 0.5 && hbar.x <= 0.5,
+           stateName + "：把手可见宽 8、贴屏幕左缘（x=" + (hbar ? hbar.x : "?")
+           + " right=" + (hbar ? hbar.r : "?") + "）")
+        ok(!!hbar && hbar.h > 0 && hbar.h < 102,
+           stateName + "：把手高 " + (hbar ? hbar.h : "?") + " < 歌词框高 102")
+        if (hbar && lyr) {
+            ok(hbar.h <= lyr.h - 16,
+               stateName + "：把手明显矮于歌词框（差 " + Math.round(lyr.h - hbar.h) + "px）")
+            ok(Math.abs((hbar.y + hbar.b) / 2 - (lyr.y + lyr.b) / 2) <= 1,
+               stateName + "：把手垂直居中于歌词框")
+            ok(hbar.r <= lyr.x + 0.5,
+               stateName + "：把手正好占 gap，不压歌词（把手 right=" + Math.round(hbar.r)
+               + " 歌词 left=" + Math.round(lyr.x) + "）")
+        }
+        // 贴屏幕左侧为直角：左侧圆角半径整体落在屏幕外（x + radius ≤ 0）
+        var barItem = findByName(it, "gdPlayerCollapseHandleBar")
+        if (hbar && barItem) {
+            ok(hbar.x + barItem.radius <= 0.5,
+               stateName + "：贴屏幕的一侧无圆角（x+radius="
+               + Math.round(hbar.x + barItem.radius) + " ≤ 0）")
+        }
+        return { handle: handle, hbar: hbar, htap: htap }
     }
 
     Loader {
@@ -112,6 +142,7 @@ Item {
 
             if (root.step === 1) {
                 var left  = rectOf(findByName(it, "gdPlayerLeft"))
+                var cover = rectOf(findByName(it, "gdPlayerCover"))
                 var mid   = rectOf(findByName(it, "gdPlayerMiddle"))
                 var lyr   = rectOf(findByName(it, "gdPlayerLyricBox"))
                 show("leftCol", left)
@@ -126,53 +157,43 @@ Item {
                    "展开态歌词框宽 228（实测 " + (lyr ? lyr.w : "?") + "）")
                 root.expW = lyr ? lyr.w : 0
 
-                // ---- 顶栏收起键 ----
-                root.btn = findVisibleByName(it, "gdPlayerCollapseBtn")
-                ok(!!root.btn, "找到可见的顶栏收起键（gdPlayerCollapseBtn）")
-                if (root.btn) {
-                    var br = rectOf(root.btn)
-                    show("collapseBtn", br)
-                    ok(root.btn.kind === "collapse",
-                       "展开态图标为「收起」（kind=" + root.btn.kind + "）")
-                    var tint0 = String(root.btn.tint).toLowerCase()
-                    ok(tint0.indexOf("509deb") < 0,
-                       "展开态按钮不用强调色（实际 " + tint0 + "）")
-                    ok(br && br.x >= -0.5 && br.r <= 320.5 && br.y >= -0.5 && br.b <= 32.5,
-                       "收起键在顶栏内（x=" + (br ? Math.round(br.x) : "?")
-                       + ".." + (br ? Math.round(br.r) : "?") + "）")
-                    var others = ["gdPlayerModeBtn", "gdPlayerDownloadBtn", "gdPlayerAddBtn",
-                                  "gdPlayerQueueBtn"]
-                    var hit = false
-                    for (var i = 0; i < others.length; i++) {
-                        var o = rectOf(findVisibleByName(it, others[i]))
-                        if (overlap(br, o) > 0) {
-                            hit = true
-                            console.log("     与 " + others[i] + " 重叠 " + overlap(br, o))
-                        }
-                    }
-                    ok(!hit, "收起键与模式/下载/加歌单/队列 四键都不重叠")
-                }
+                // ---- 顶栏不再有收起键 ----
+                var btn = findByName(it, "gdPlayerCollapseBtn")
+                ok(btn === null, "顶栏收起键已移除（gdPlayerCollapseBtn 不存在）")
                 var title = findVisibleByName(it, "gdPlayerTitleText")
                 ok(!!title, "找到顶栏标题")
                 if (title) {
                     console.log("     标题 implicitWidth=" + Math.round(title.implicitWidth)
                                 + " width=" + Math.round(title.width))
                     ok(title.implicitWidth <= title.width + 0.5,
-                       "顶栏 6 个键之后标题仍完整显示「正在播放」（不被挤截断）")
+                       "顶栏 5 个键之后标题仍完整显示「正在播放」（不被挤截断）")
                 }
-                var handle0 = findByName(it, "gdPlayerCollapseHandle")
-                ok(!!handle0 && handle0.visible === false,
-                   "展开态左缘把手不可见")
 
-                // 点顶栏按钮（走完整信号链）
-                if (root.btn) root.btn.clicked()
+                // ---- 展开态把手常驻 ----
+                var h1 = checkHandle(it, "展开态", lyr)
+                ok(!!h1.htap && Math.abs(h1.htap.w - 8) < 0.5,
+                   "展开态把手热区收窄到 8（不挡封面点击，实测 "
+                   + (h1.htap ? h1.htap.w : "?") + "）")
+                if (h1.htap && cover) {
+                    ok(overlap(h1.htap, cover) === 0,
+                       "展开态把手热区不与封面热区重叠")
+                }
+                var arrow1 = findByName(it, "gdPlayerCollapseArrow")
+                ok(!!arrow1 && arrow1.collapsed === false,
+                   "展开态把手箭头朝左（collapsed=" + (arrow1 ? arrow1.collapsed : "?") + "）")
+
+                // 点把手（展开态）→ 应收起
+                var tap1 = findByName(it, "gdPlayerCollapseHandleTap")
+                if (tap1) {
+                    try { tap1.clicked(null) } catch (e) { console.log("     tap.clicked 抛错: " + e) }
+                }
                 root.wait = 4
                 root.step = 2
                 return
             }
 
             if (root.step === 2) {
-                console.log("=== ② 收起态（点了顶栏收起键）===")
+                console.log("=== ② 收起态（点左缘把手）===")
                 ok(it.coverCollapsed === true, "coverCollapsed 变 true")
                 var leftC  = findByName(it, "gdPlayerLeft")
                 var midC   = rectOf(findByName(it, "gdPlayerMiddle"))
@@ -197,43 +218,18 @@ Item {
                        + Math.round(lyrC.r) + "）")
                     ok(overlap(lyrC, progC) === 0, "收起态歌词框仍不与底部条重叠")
                 }
-                ok(!!root.btn && root.btn.kind === "expand",
-                   "收起态按钮图标切为「展开」（kind=" + (root.btn ? root.btn.kind : "?") + "）")
-                if (root.btn) {
-                    var tint1 = String(root.btn.tint).toLowerCase()
-                    ok(tint1.indexOf("509deb") >= 0,
-                       "收起态按钮用强调色高亮（实际 " + tint1 + "）")
-                }
 
-                // ---- 左缘把手 ----
-                var handle = findByName(it, "gdPlayerCollapseHandle")
-                ok(!!handle && handle.visible === true, "收起态左缘把手可见")
-                var hbar = rectOf(findByName(it, "gdPlayerCollapseHandleBar"))
-                var htap = rectOf(findByName(it, "gdPlayerCollapseHandleTap"))
-                show("handleBar", hbar)
-                show("handleTap", htap)
-                ok(!!hbar && Math.abs(hbar.x) < 0.5 && Math.abs(hbar.w - 8) < 0.5,
-                   "把手宽 8、贴屏幕左缘（x=" + (hbar ? hbar.x : "?")
-                   + " w=" + (hbar ? hbar.w : "?") + "）")
-                if (hbar && lyrC) {
-                    ok(hbar.r <= lyrC.x + 0.5,
-                       "把手正好占 gap，不压歌词（把手 right=" + Math.round(hbar.r)
-                       + " 歌词 left=" + Math.round(lyrC.x) + "）")
-                }
-                if (hbar) {
-                    ok(hbar.y >= 31.5 && hbar.b <= 134.5,
-                       "把手只在内容区（y=" + Math.round(hbar.y) + ".." + Math.round(hbar.b)
-                       + "，内容区 32..134）")
-                }
-                ok(!!htap && htap.w >= 20, "把手点击热区 ≥ 20px 宽（实测 "
-                   + (htap ? Math.round(htap.w) : "?") + "）")
+                var h2 = checkHandle(it, "收起态", lyrC)
+                ok(!!h2.htap && h2.htap.w >= 20,
+                   "收起态把手热区扩到 ≥20px（实测 " + (h2.htap ? Math.round(h2.htap.w) : "?") + "）")
+                var arrow2 = findByName(it, "gdPlayerCollapseArrow")
+                ok(!!arrow2 && arrow2.collapsed === true,
+                   "收起态把手箭头朝右（collapsed=" + (arrow2 ? arrow2.collapsed : "?") + "）")
 
-                // 点把手拉回来（走 MouseArea.clicked 信号）
-                var tap = findByName(it, "gdPlayerCollapseHandleTap")
-                if (tap) {
-                    try { tap.clicked(null) } catch (e) {
-                        console.log("     tap.clicked 抛错: " + e)
-                    }
+                // 再点把手 → 应展开回来
+                var tap2 = findByName(it, "gdPlayerCollapseHandleTap")
+                if (tap2) {
+                    try { tap2.clicked(null) } catch (e) { console.log("     tap2.clicked 抛错: " + e) }
                 }
                 root.wait = 4
                 root.step = 3
@@ -241,7 +237,7 @@ Item {
             }
 
             if (root.step === 3) {
-                console.log("=== ③ 点把手展开回来 ===")
+                console.log("=== ③ 再点把手展开回来 ===")
                 ok(it.coverCollapsed === false, "点把手后 coverCollapsed 变回 false")
                 var leftE = rectOf(findByName(it, "gdPlayerLeft"))
                 var midE  = rectOf(findByName(it, "gdPlayerMiddle"))
@@ -254,10 +250,12 @@ Item {
                    "歌词列回到 x=84（实测 " + (midE ? midE.x : "?") + "）")
                 ok(!!lyrE && Math.abs(lyrE.w - 228) < 0.5,
                    "歌词框回到 228 宽（实测 " + (lyrE ? lyrE.w : "?") + "）")
-                var hE = findByName(it, "gdPlayerCollapseHandle")
-                ok(!!hE && hE.visible === false, "展开态把手重新隐藏")
-                ok(!!root.btn && root.btn.kind === "collapse",
-                   "按钮图标切回「收起」（kind=" + (root.btn ? root.btn.kind : "?") + "）")
+                var h3 = checkHandle(it, "还原展开态", lyrE)
+                ok(!!h3.htap && Math.abs(h3.htap.w - 8) < 0.5,
+                   "还原后把手热区收回 8（实测 " + (h3.htap ? h3.htap.w : "?") + "）")
+                var arrow3 = findByName(it, "gdPlayerCollapseArrow")
+                ok(!!arrow3 && arrow3.collapsed === false,
+                   "箭头切回朝左（collapsed=" + (arrow3 ? arrow3.collapsed : "?") + "）")
 
                 // ---- 持久化往返 ----
                 console.log("=== ④ 持久化往返（saveSettings → loadSettings）===")
