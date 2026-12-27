@@ -32,6 +32,8 @@ Rectangle {
     property color downloadTint: Theme.textSub
     property color addTint: Theme.accent2
     property color queueTint: Theme.textSub
+    // 播放模式键（与播放页动作同组显示）：图标随当前模式变化
+    property string playMode: "order"
 
     signal backClicked()
     signal settingsClicked()
@@ -41,6 +43,7 @@ Rectangle {
     signal downloadClicked()
     signal addClicked()
     signal queueClicked()
+    signal modeClicked()
 
     // 返回
     Rectangle {
@@ -168,9 +171,27 @@ Rectangle {
         spacing: 4
 
         // ---------- 播放页动作（仅播放页显示）----------
-        // 这三个原来在播放页右侧竖排；2026-10-07 按 A1 布局挪到顶栏，把宽度让给歌词。
+        // 这几个原来在播放页右侧竖排；2026-10-07 按 A1 布局挪到顶栏，把宽度让给歌词。
         // 尺寸与同排其它顶栏键一致（30×28）—— 顶栏高度只有 32，塞不下 36×32。
         // 图标沿用 IconButton 的 Canvas 绘制（不依赖设备字体，缺字形就是豆腐块）。
+        //
+        // 播放模式：顺序 → 列表循环 → 单曲循环 → 随机 轮换。
+        // 放在最左（动作组里最不常用的位置），底色/图标区分当前模式：
+        // 顺序用次级色，其余循环/随机模式用强调色，一眼能看出"现在不是顺序播放"。
+        IconButton {
+            id: modeBtn
+            objectName: "gdPlayerModeBtn"
+            width: 30; height: 28
+            iconSize: 16
+            kind: bar.playMode === "loop"   ? "modeLoop"
+                : bar.playMode === "single" ? "modeSingle"
+                : bar.playMode === "shuffle" ? "modeShuffle"
+                : "modeOrder"
+            tint: bar.playMode === "order" ? Theme.textSub : Theme.accent
+            visible: bar.showActions
+            onClicked: bar.modeClicked()
+        }
+
         IconButton {
             id: dlBtn
             objectName: "gdPlayerDownloadBtn"

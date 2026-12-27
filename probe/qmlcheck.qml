@@ -397,6 +397,40 @@ Item {
             r.goPlayerBack()
             console.log("CHK pback selfGuard=" + r.page + " (期望 search)")
 
+            // ============================================================
+            // 播放模式：顺序 / 列表循环 / 单曲循环 / 随机
+            // ============================================================
+            r.queue = [ { id: "a", name: "A", artist: "x" }, { id: "b", name: "B", artist: "y" } ]
+            r.playMode = "order"
+            console.log("CHK mode/list=" + JSON.stringify(r.playModeList))
+            console.log("CHK mode/json=" + (r.queueJsonString(0).indexOf('"playMode":"order"') > 0)
+                        + " (期望 true)")
+            // 轮换：顺序 → 列表循环 → 单曲循环 → 随机 → 顺序
+            r.playMode = "order"
+            r.cyclePlayMode(); var m1 = r.playMode + "/" + r.playModeLabel()
+            r.cyclePlayMode(); var m2 = r.playMode + "/" + r.playModeLabel()
+            r.cyclePlayMode(); var m3 = r.playMode + "/" + r.playModeLabel()
+            r.cyclePlayMode(); var m4 = r.playMode + "/" + r.playModeLabel()
+            console.log("CHK mode/cycle=" + m1 + "," + m2 + "," + m3 + "," + m4
+                        + " (期望 loop/列表循环,single/单曲循环,shuffle/随机播放,order/顺序播放)")
+            // 队尾边界：顺序播放只提示不发命令（statusText 不变）；
+            // 其余模式交给 lua 环绕 / 随机（statusText 被置成「切换中…」）
+            r.queueIndex = 1
+            r.playMode = "order"; r.statusText = "-"
+            r.next(); var nOrder = r.statusText
+            r.playMode = "loop"; r.statusText = "-"
+            r.next(); var nLoop = r.statusText
+            r.queueIndex = 0
+            r.playMode = "order"; r.statusText = "-"
+            r.prev(); var pOrder = r.statusText
+            r.playMode = "shuffle"; r.statusText = "-"
+            r.prev(); var pShuffle = r.statusText
+            console.log("CHK mode/bounds next=" + nOrder + "/" + nLoop
+                        + " prev=" + pOrder + "/" + pShuffle
+                        + " (期望 -/切换中…/-/切换中…)")
+            r.playMode = "order"
+            r.saveSettings()
+
             Qt.quit()
         }
     }

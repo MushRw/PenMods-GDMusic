@@ -50,6 +50,11 @@ local seq        = 0         -- now.json 的递增号，QML 用它判断状态�
 -- 🔴 end-file 里顺延时要**接着**计数：若每次都从 0 重新数，MAX_SKIP 就形同虚设——
 --    一整段腐链（GD 直链带时效，很常见）会被无限顺延下去，永远退不出。
 local cur_skipped = 0
+-- 随机播放的「最近播放」记录（末尾是当前这首），最多保留 5 条。
+-- 抽下一首时避开这 5 首（假随机里最难受的就是马上又听到同一首），
+-- 同时 gd-prev 就沿这份记录往回走。
+local hist = {}
+local HIST_MAX = 5
 
 -- ==================== 小工具 ====================
 local function sh(cmd)
@@ -200,6 +205,54 @@ local function urlval(v)
     return s
 end
 
+-- ==================== 播放模式 ====================
+-- order（顺序，播完停）| loop（列表循环）| single（单曲循环）| shuffle（随机）
+-- 模式由 QML 写进 queue.json 的 playMode 字段；老存档没有这个字段时按 order 处理。
+local function mode_of()
+    local m = conf and conf.playMode
+    if m == "loop" or m == "single" or m == "shuffle" then return m end
+    return "order"
+end
+
+local function hist_push(i)
+    if #hist > 0 and hist[#hist] == i then return end
+    hist[#hist + 1] = i
+    while #hist > HIST_MAX do table.remove(hist, 1) end
+end
+
+-- 随机挑下一首：避开最近 5 首与当前这首；候选为空（队列很短）时退化为「只避开当前」。
+local function pick_shuffle()
+    local n = (conf and conf.list and #conf.list) or 0
+    if n <= 1 then return 1 end
+    local blocked = {}
+    for _, h in ipairs(hist) do blocked[h] = true end
+    if index >= 1 and index <= n then blocked[index] = true end
+    local cands = {}
+    for i = 1, n do
+        if not blocked[i] then cands[#cands + 1] = i end
+    end
+    if #cands == 0 then
+        for i = 1, n do
+            if i ~= index then cands[#cands + 1] = i end
+        end
+    end
+    if #cands == 0 then return 1 end
+    return cands[math.random(#cands)]
+end
+
+-- 取流失败/加载失败时的顺延目标。
+-- loop/single 环绕队列；shuffle 随机换一首（避开最近播放）；order 交给 play_index 越界收尾。
+-- ⚠️ single 在失败时不能重播同一首，否则一首坏歌会无限重试。
+local function skip_target(i)
+    local n = (conf and conf.list and #conf.list) or 0
+    if n <= 0 then return 1 end
+    local m = mode_of()
+    if m == "shuffle" then return pick_shuffle() end
+    local ni = i + 1
+    if ni > n and (m == "loop" or m == "single") then return 1 end
+    return ni
+end
+
 -- ==================== 唤醒锁 ====================
 -- 协议（见 PenMods src/system/sound/AudioDaemon.cpp）：
 --   /tmp/audio_wakelocks/<名字>.lock，内容 = 持有者 PID。
@@ -244,6 +297,7 @@ local function write_now(over)
         artist   = song.artist or "",
         reason   = over.reason or "",
         text     = over.text or "",
+        mode     = mode_of(),
     }
     local parts = {}
     for _, k in ipairs({"ts","seq","index","pos","dur","queueLen"}) do
@@ -252,7 +306,7 @@ local function write_now(over)
     for _, k in ipairs({"pause","idle"}) do
         table.insert(parts, jstr(k) .. ":" .. (st[k] and "true" or "false"))
     end
-    for _, k in ipairs({"status","id","name","artist","reason","text"}) do
+    for _, k in ipairs({"status","id","name","artist","reason","text","mode"}) do
         table.insert(parts, jstr(k) .. ":" .. jstr(st[k]))
     end
     write_file(NFILE, "{" .. table.concat(parts, ",") .. "}")
@@ -271,7 +325,8 @@ local function load_conf()
         .. " index=" .. tostring(conf.index)
         .. " source=" .. tostring(conf.source)
         .. " quality=" .. tostring(conf.quality)
-        .. " autoNext=" .. tostring(conf.autoNext))
+        .. " autoNext=" .. tostring(conf.autoNext)
+        .. " playMode=" .. tostring(conf.playMode))
     return true
 end
 
@@ -336,6 +391,7 @@ local function release_and_stop(reason, text)
     -- 而那时 status 取默认值（pause?paused:playing），会把刚写的 "stopped" 覆盖掉，
     -- 于是界面显示"队列已播完"但状态还是"正在播放"。
     index = -1
+    hist = {}
     write_now({ status = "stopped", reason = reason or "", text = text or "" })
     log("stop: reason=" .. tostring(reason) .. " " .. tostring(text))
 end
@@ -376,6 +432,7 @@ local function play_index(i, skipped)
         return
     end
     index = i
+    hist_push(i)
     local song = conf.list[i]
     local can_next = (conf.autoNext ~= false) and (skipped < MAX_SKIP)
 
@@ -411,7 +468,7 @@ local function play_index(i, skipped)
         log("play_index: 本地文件不存在, path=" .. lf)
         loading = false
         if can_next then
-            play_index(i + 1, skipped + 1)
+            play_index(skip_target(i), skipped + 1)
         else
             release_and_stop("fail", "本地文件已丢失")
         end
@@ -436,12 +493,30 @@ local function play_index(i, skipped)
         else
             log("play_index: 第 " .. i .. " 首取不到流" .. (can_next and "，顺延" or "，停止"))
             if can_next then
-                play_index(i + 1, skipped + 1)
+                play_index(skip_target(i), skipped + 1)
             else
                 release_and_stop("fail", "取不到播放地址")
             end
         end
     end)
+end
+
+-- 正常播完（eof）后的下一首：single 重播当前首、shuffle 随机挑、loop 到队尾回第 1 首、
+-- order 往后走（走到队尾越界 ⇒ play_index 收尾停止）。
+local function advance_eof()
+    if not (conf and conf.list and #conf.list > 0) then return end
+    local m = mode_of()
+    if m == "single" then
+        play_index(index, 0)
+        return
+    end
+    if m == "shuffle" then
+        play_index(pick_shuffle(), 0)
+        return
+    end
+    local ni = index + 1
+    if m == "loop" and ni > #conf.list then ni = 1 end
+    play_index(ni, 0)
 end
 
 -- ==================== 事件 ====================
@@ -475,7 +550,7 @@ register_evt("end-file", function(e)
         if r == "eof" or r == "error" then
             log("end-file: 本次 loadfile 未播成（reason=" .. r .. "），按坏歌顺延")
             if conf and conf.autoNext ~= false then
-                play_index(index + 1, cur_skipped + 1)
+                play_index(skip_target(index), cur_skipped + 1)
             else
                 release_and_stop("fail", "播放失败")
             end
@@ -489,11 +564,18 @@ register_evt("end-file", function(e)
         return
     end
     -- 只认 eof（正常播完）与 error（加载/解码失败）；stop/quit 都是主动行为
-    if r == "eof" or r == "error" then
+    if r == "eof" then
         if conf and conf.autoNext ~= false then
-            play_index(index + 1)
+            advance_eof()
         else
             release_and_stop("end", "播放结束")
+        end
+    elseif r == "error" then
+        -- 解码失败按坏歌处理：single 也不能原地重试同一首，否则坏歌死循环
+        if conf and conf.autoNext ~= false then
+            play_index(skip_target(index), cur_skipped + 1)
+        else
+            release_and_stop("fail", "播放失败")
         end
     end
 end)
@@ -518,6 +600,7 @@ end)
 -- 所以这里刻意**不接受数字参数** —— 要播第几首，QML 写进 queue.json 的 index 字段即可。
 register_msg("gd-load", function()
     if not load_conf() then return end
+    hist = {}                  -- 新开一轮播放（用户点了一首/换队列）⇒ 随机历史清零
     local n = tonumber(conf.index) or 1
     if n < 1 then n = 1 end
     play_index(n)
@@ -525,12 +608,40 @@ end)
 
 register_msg("gd-next", function()
     if not conf then load_conf() end
-    if conf and index >= 1 then play_index(index + 1) end
+    if not (conf and conf.list and index >= 1) then return end
+    local m = mode_of()
+    if m == "shuffle" then
+        play_index(pick_shuffle(), 0)
+        return
+    end
+    local ni = index + 1
+    if ni > #conf.list then
+        if m == "loop" or m == "single" then ni = 1
+        else return end          -- 顺序播放：已是最后一首，不动
+    end
+    play_index(ni, 0)
 end)
 
 register_msg("gd-prev", function()
     if not conf then load_conf() end
-    if conf and index >= 1 then play_index(index - 1) end
+    if not (conf and conf.list and index >= 1) then return end
+    local m = mode_of()
+    if m == "shuffle" then
+        -- 沿最近播放记录往回走；没有更早的记录就随机换一首
+        if #hist >= 2 then
+            table.remove(hist)
+            play_index(hist[#hist], 0)
+        else
+            play_index(pick_shuffle(), 0)
+        end
+        return
+    end
+    local ni = index - 1
+    if ni < 1 then
+        if m == "loop" or m == "single" then ni = #conf.list
+        else return end          -- 顺序播放：已是第一首，不动
+    end
+    play_index(ni, 0)
 end)
 
 register_msg("gd-stop", function()
@@ -554,6 +665,8 @@ add_timer(1, function()
 end)
 
 -- ==================== 启动 ====================
+-- 随机种子：Lua 的 math.random 默认种子固定，不播种的话每次起 mpv 的随机序列一模一样
+math.randomseed(os.time() + (mp.get_property_number("pid") or 0))
 sh("mkdir -p " .. DIR)
 write_file(LOGFILE, "")            -- 每次随 mpv 启动清空日志，防止无限增长
 sh("mkdir -p /tmp/audio_wakelocks")

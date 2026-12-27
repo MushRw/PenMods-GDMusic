@@ -117,6 +117,11 @@ Item {
     property string source: "netease"
     property string quality: "320"
     property bool   autoNext: true
+    // 播放模式（顺序 / 列表循环 / 单曲循环 / 随机）。
+    // 推进逻辑在 lua（播完自动下一首、坏歌顺延都读 queue.json 的 playMode）；
+    // QML 只负责切换 + 显示，并把 playMode 写进队列文件。
+    property string playMode: "order"
+    readonly property var playModeList: ["order", "loop", "single", "shuffle"]
     property bool   usePreferredIp: true
     property string cfIpText: "104.18.0.1,104.17.0.1,104.19.0.1,104.20.0.1,104.16.0.1,104.25.0.1,104.26.0.1,104.27.0.1,172.66.0.1,162.159.140.1"
     property string bestIp: ""
@@ -927,6 +932,7 @@ Item {
             quality: quality,
             ips: preferredIps(),
             autoNext: autoNext,
+            playMode: playMode,
             apiBase: apiBase
         }
         return JSON.stringify(payload)
@@ -1042,7 +1048,8 @@ Item {
 
     function next() {
         if (!queue || !queue.length) return
-        if (queueIndex + 1 >= queue.length) { toast.show("已经是最后一首"); return }
+        // 顺序播放到最后一首就停（与旧行为一致）；循环/单曲/随机的边界与选曲交给 lua
+        if (playMode === "order" && queueIndex + 1 >= queue.length) { toast.show("已经是最后一首"); return }
         // 推进由 lua 负责（它会重新取流并更新 index），QML 从 now.json 跟随
         sendScriptMsg("gd-next")
         statusText = "切换中…"
@@ -1051,7 +1058,7 @@ Item {
 
     function prev() {
         if (!queue || !queue.length) return
-        if (queueIndex <= 0) { toast.show("已经是第一首"); return }
+        if (playMode === "order" && queueIndex <= 0) { toast.show("已经是第一首"); return }
         sendScriptMsg("gd-prev")
         statusText = "切换中…"
         if (!pollTimer.running) pollTimer.restart()
@@ -3134,6 +3141,9 @@ Item {
                 }
                 quality        = get("quality", quality)
                 autoNext       = get("autoNext", "1") === "1"
+                playMode       = get("playMode", "order")
+                // 坏存档/老版本没这个键 ⇒ 回落顺序播放（与旧行为一致）
+                if (playModeList.indexOf(playMode) < 0) playMode = "order"
                 usePreferredIp = get("usePrefIp", "1") === "1"
                 cfIpText       = get("cfIps", cfIpText)
                 bestIp         = get("bestIp", "")
@@ -3172,6 +3182,7 @@ Item {
                 put("source", source)
                 put("quality", quality)
                 put("autoNext", autoNext ? "1" : "0")
+                put("playMode", playMode)
                 put("usePrefIp", usePreferredIp ? "1" : "0")
                 put("cfIps", cfIpText)
                 put("bestIp", bestIp)
@@ -3230,7 +3241,7 @@ Item {
     // 那是用户攒下来的内容资产（歌单是手工整理的结果、登记表是匹配好的对应关系）。
     // 跟着"音源改错了想重置"一起被清掉，是不可接受的。
     function resetAll() {
-        source = "netease"; quality = "320"; autoNext = true
+        source = "netease"; quality = "320"; autoNext = true; playMode = "order"
         usePreferredIp = true; bestIp = ""
         cfIpText = "104.18.0.1,104.17.0.1,104.19.0.1,104.20.0.1,104.16.0.1,104.25.0.1,104.26.0.1,104.27.0.1,172.66.0.1,162.159.140.1"
         apiBase = ""; loadExtra = true; dlSidecar = true; sysMedia = true; holdOnStop = false; preferLocal = true
@@ -3265,6 +3276,25 @@ Item {
         quality = qualityList[(i + 1) % qualityList.length]
         saveSettings()
         toast.show("音质：" + qualityLabel())
+    }
+
+    function playModeLabel() {
+        return (playMode === "loop") ? "列表循环"
+             : (playMode === "single") ? "单曲循环"
+             : (playMode === "shuffle") ? "随机播放" : "顺序播放"
+    }
+
+    // 点一下切到下一种模式（顺序 → 列表循环 → 单曲循环 → 随机 → 顺序）。
+    // 正在播时把新模式推到 queue.json 并让 lua 重读，否则要等下次开播才生效。
+    function cyclePlayMode() {
+        var i = playModeList.indexOf(playMode)
+        playMode = playModeList[(i + 1) % playModeList.length]
+        saveSettings()
+        if (queue && queue.length) {
+            writeQueueJson(queueIndex)
+            sendScriptMsg("gd-reload")
+        }
+        toast.show("播放模式：" + playModeLabel())
     }
 
     function toggleAutoNext() { autoNext = !autoNext; saveSettings(); toast.show(autoNext ? "自动连播：开" : "自动连播：关") }

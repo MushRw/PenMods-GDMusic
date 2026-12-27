@@ -116,6 +116,8 @@ Rectangle {
         addTint: Theme.accent2
         queueTint: (playerPage.controller && playerPage.controller.queue
                     && playerPage.controller.queue.length > 1) ? Theme.accent : Theme.textSub
+        playMode: playerPage.controller ? playerPage.controller.playMode : "order"
+        onModeClicked: if (playerPage.controller) playerPage.controller.cyclePlayMode()
         onBackClicked: if (playerPage.controller) playerPage.controller.goPlayerBack()
         onSettingsClicked: if (playerPage.controller) playerPage.controller.openSettings()
         onDownloadClicked: if (playerPage.controller)

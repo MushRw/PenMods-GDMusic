@@ -13,7 +13,7 @@ Rectangle {
     border.color: Theme.line
     border.width: 1
 
-    property string kind: "play"        // play | pause | prev | next | download | queue | plus
+    property string kind: "play"        // play | pause | prev | next | download | queue | plus | modeOrder | modeLoop | modeSingle | modeShuffle
     property color tint: Theme.text
     // 画布尺寸。默认 20（播放页 36×32 用），顶栏按钮只有 30×28 ⇒ 传 16 与同排其它图标一致。
     // ⚠️ 所有绘制坐标都按 20×20 写死，所以画布变小必须**等比缩放**，否则图形会溢出画布
@@ -93,6 +93,42 @@ Rectangle {
                 ctx.beginPath();
                 ctx.moveTo(10, 4.5); ctx.lineTo(10, 15.5);
                 ctx.moveTo(4.5, 10); ctx.lineTo(15.5, 10);
+                ctx.stroke();
+            } else if (k === "modeOrder") {
+                // 顺序播放：一条向右的箭头 + 末端竖线（放到末尾就停）
+                ctx.beginPath();
+                ctx.moveTo(4, 10); ctx.lineTo(13, 10);
+                ctx.moveTo(10.5, 7.5); ctx.lineTo(13, 10); ctx.lineTo(10.5, 12.5);
+                ctx.moveTo(16, 6.5); ctx.lineTo(16, 13.5);
+                ctx.stroke();
+            } else if (k === "modeLoop") {
+                // 列表循环：上箭头向右、下箭头向左，围成环
+                ctx.beginPath();
+                ctx.moveTo(4.5, 6.5); ctx.lineTo(15.5, 6.5);
+                ctx.moveTo(13, 4.5); ctx.lineTo(15.5, 6.5); ctx.lineTo(13, 8.5);
+                ctx.moveTo(15.5, 13.5); ctx.lineTo(4.5, 13.5);
+                ctx.moveTo(7, 11.5); ctx.lineTo(4.5, 13.5); ctx.lineTo(7, 15.5);
+                ctx.stroke();
+            } else if (k === "modeSingle") {
+                // 单曲循环：上下两条循环箭头 + 中间一个清晰的 "1"（不加底线：16px 下会糊成一团）
+                ctx.beginPath();
+                ctx.moveTo(4.5, 4); ctx.lineTo(15.5, 4);
+                ctx.moveTo(13, 2.3); ctx.lineTo(15.5, 4); ctx.lineTo(13, 5.7);
+                ctx.moveTo(15.5, 16); ctx.lineTo(4.5, 16);
+                ctx.moveTo(7, 14.3); ctx.lineTo(4.5, 16); ctx.lineTo(7, 17.7);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(8.8, 8.6); ctx.lineTo(10.4, 7.2); ctx.lineTo(10.4, 12.6);
+                ctx.stroke();
+            } else if (k === "modeShuffle") {
+                // 随机播放：两条交叉的箭头
+                ctx.beginPath();
+                ctx.moveTo(4, 5.5);
+                ctx.bezierCurveTo(9, 5.5, 11, 14.5, 16, 14.5);
+                ctx.moveTo(13.6, 12.6); ctx.lineTo(16, 14.5); ctx.lineTo(13.6, 16.2);
+                ctx.moveTo(4, 14.5);
+                ctx.bezierCurveTo(9, 14.5, 11, 5.5, 16, 5.5);
+                ctx.moveTo(13.6, 3.8); ctx.lineTo(16, 5.5); ctx.lineTo(13.6, 7.4);
                 ctx.stroke();
             }
         }
