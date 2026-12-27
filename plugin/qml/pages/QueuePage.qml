@@ -15,6 +15,12 @@ Rectangle {
     width: 320
     height: 170
     color: Theme.bg
+    // 深色渐变底：顶部微亮偏蓝、底部收暗，半透明卡片叠在上面才有通透层次
+    gradient: Gradient {
+        GradientStop { position: 0.0; color: Theme.bgTop }
+        GradientStop { position: 0.55; color: Theme.bgMid }
+        GradientStop { position: 1.0; color: Theme.bgBottom }
+    }
 
     property var controller: null
 

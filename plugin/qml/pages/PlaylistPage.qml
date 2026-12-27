@@ -14,6 +14,12 @@ Rectangle {
     width: 320
     height: 170
     color: Theme.bg
+    // 深色渐变底：顶部微亮偏蓝、底部收暗，半透明卡片叠在上面才有通透层次
+    gradient: Gradient {
+        GradientStop { position: 0.0; color: Theme.bgTop }
+        GradientStop { position: 0.55; color: Theme.bgMid }
+        GradientStop { position: 1.0; color: Theme.bgBottom }
+    }
 
     property var controller: null
 
@@ -244,7 +250,7 @@ Rectangle {
         width: 152
         height: 18 + 26 * 2 + 6
         radius: Theme.radius
-        color: "#F2242833"
+        color: Theme.popup
         border.color: Theme.line
         border.width: 1
 
@@ -327,7 +333,7 @@ Rectangle {
         width: 132
         height: 18 + 26 * 4 + 6
         radius: Theme.radius
-        color: "#F2242833"
+        color: Theme.popup
         border.color: Theme.line
         border.width: 1
         // 位置：贴着被长按的那行下方弹出；夹取在屏幕内（首行往上弹、末行往下弹）。

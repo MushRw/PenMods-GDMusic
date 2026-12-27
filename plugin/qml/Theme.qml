@@ -1,17 +1,29 @@
 pragma Singleton
 import QtQuick 2.12
 
+// 配色对齐系统设计令牌（YColors）：蓝 #509DEB、绿 #13B876、橙 #FF8B20、红 #F03043。
+// 表面层用**半透明白**叠在深色渐变底上，而不是不透明灰蓝块 —— 这是"通透感"的来源：
+// 卡片会透出底色的冷暖变化，叠得越多越亮，边界用白色细描边而不是实线。
 QtObject {
-    readonly property color bg:      "#1B1D24"
-    readonly property color card:    "#242833"
-    readonly property color cardHi:  "#2D3340"
-    readonly property color line:    "#343B49"
-    readonly property color text:    "#E8EAF0"
-    readonly property color textSub: "#9AA3B2"
-    readonly property color accent:  "#4D8DF6"
-    readonly property color accent2: "#35C48D"
-    readonly property color warn:    "#F0A35E"
-    readonly property color danger:  "#E5605C"
+    // 底：从上到下的深色渐变（各页根节点 gradient 直接用这三个值）
+    readonly property color bgTop:    "#243653"
+    readonly property color bgMid:    "#141E2D"
+    readonly property color bgBottom: "#0A0E15"
+    readonly property color bg:       "#10151E"   // 实底兜底（浮层/内嵌面板）
+
+    // 表面：白底带 alpha，靠叠层与描边出层次
+    readonly property color card:   "#1AFFFFFF"   // 10% 白
+    readonly property color cardHi: "#2EFFFFFF"   // 18% 白
+    readonly property color line:   "#38FFFFFF"   // 22% 白：细分隔/描边
+    readonly property color popup:  "#F2131722"   // 浮层（近实底，保证文字可读）
+    readonly property color toast:  "#ED12161F"
+
+    readonly property color text:      "#F5F8FD"
+    readonly property color textSub:   "#AEB9CA"
+    readonly property color accent:    "#509DEB"
+    readonly property color accent2:   "#13B876"
+    readonly property color warn:      "#FF8B20"
+    readonly property color danger:    "#F03043"
 
     readonly property int pxSmall:  10
     readonly property int pxNormal: 12

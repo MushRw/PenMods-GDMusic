@@ -6,7 +6,7 @@ Rectangle {
     width: Math.min(textItem.implicitWidth + 24, parent ? parent.width - 20 : 240)
     height: 28
     radius: Theme.radius
-    color: "#E61F232B"
+    color: Theme.toast
     border.color: Theme.line
     border.width: 1
     visible: false
