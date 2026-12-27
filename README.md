@@ -25,7 +25,7 @@
 
 | 依赖 | 说明 |
 |---|---|
-| PenMods 框架 | 提供插件加载（`YDynamicPageStack`）与设备上的 mpv |
+| PenMods 框架 | 提供插件加载（`YDynamicPageStack`）与设备上的 mpv；输入框优先走新宿主共享的 `inputPage`（165e533+），老宿主自动回退到自建 `YInputPage` |
 | mpv | 插件内的 `gdnext.lua` 驱动它取流播放，预期路径 `/userdisk/mpv/mpv` |
 | 网络 | 搜索/取流走第三方 API（`music-api.gdstudio.xyz`）；歌单同步直连 `music.163.com` |
 | 网易云账号 | 可选，只有"同步本人歌单"需要 |

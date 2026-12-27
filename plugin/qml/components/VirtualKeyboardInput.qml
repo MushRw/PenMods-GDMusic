@@ -1,16 +1,27 @@
 import QtQuick 2.12
 
-// 封装宿主 YInputPage 的弹出输入框（依赖 qmlCreateComponent / qmlGlobal.inputPageShowing）
+// 宿主输入框桥接（兼容两代宿主 API）
 //
-// 复用同一个页面实例：宿主 YInputPage 构造一次要建 4 套字符键盘 + Rime 会话，
-// 每次 open() 都 Qt.createComponent + incubateObject 再 todoDestroy 会让每次弹键盘
-// 都重新加载整套 UI（明显卡顿/闪烁）。这里组件和页面都只建一次，关闭时仅隐藏，
-// 下次 open() 走 resetInput() 清空内容并把滚动复位到最上端。
+// 新宿主（PenMods 165e533+ / d77ef5a）：根上下文注册了全局 `inputPage` 单例服务 ——
+//   宿主只维护一个 YInputPage 实例（关闭仅隐藏、下次打开清空并复位滚动），
+//   自动遵循 keyBoard.keyboardLayout（native/compact），并自动维护
+//   keyBoard.inputPageShowing / keyBoard.autoSendScan。插件直接 open 即可。
+// 老宿主：没有 `inputPage` context property，回退到原来的做法（qmlCreateComponent
+//   拿 YInputPage 组件、incubateObject 建一次、关闭只隐藏、手工维护 inputPageShowing）。
+//
+// 两条路径对外都是 open(prefill) + accepted(string) / dismissed() 信号，
+// 调用方（main.qml 的 keyboard.*）不需要关心宿主版本。
 Item {
     id: helper
 
     property string initialText: ""
-    // 已创建好的键盘页实例（常驻；插件卸载时随父项销毁）
+
+    // 宿主全局输入框服务；老宿主上为 null（走 legacy 分支）。
+    // 写成属性而不是在 open() 里裸读：老宿主上 typeof 保护只在这里求值，
+    // 探针也能直接注入替身对象来验证新路径。
+    property var hostInputPage: detectHostInputPage()
+
+    // ---- legacy（老宿主）：已创建好的键盘页实例（常驻；插件卸载时随父项销毁）----
     property var keyboardPage: null
     property var keyboardComponent: null
     property bool creating: false
@@ -18,8 +29,33 @@ Item {
     signal accepted(string content)
     signal dismissed()
 
+    function detectHostInputPage() {
+        // 老宿主没有 inputPage：typeof 对未声明标识符是安全的（与现有 qmlCreateComponent 探测同理）
+        if (typeof inputPage === "undefined" || !inputPage) return null
+        return inputPage
+    }
+
     function open(prefill) {
         if (prefill !== undefined && prefill !== null) initialText = String(prefill)
+        var host = hostInputPage
+        if (host && typeof host.open === "function") {
+            // 新宿主：单次回调按本次 open 绑定。若已有别的调用方开着输入框，
+            // 宿主会先回调上一家的 onDismissed 再切过来，与本封装原来的“后开覆盖”语义一致。
+            // allowEmpty=true：本插件允许确认空文本，空值校验交给业务层
+            //   （apiBase 清空=恢复直连、空歌单名由 createPlaylist 报 E_NAME…）。
+            host.open({
+                text: initialText,
+                allowEmpty: true,
+                onAccepted: function(text) { helper.accepted(text) },
+                onDismissed: function() { helper.dismissed() }
+            })
+            return
+        }
+        openLegacy()
+    }
+
+    // ---------- 老宿主回退路径（保持不变）----------
+    function openLegacy() {
         if (typeof qmlCreateComponent !== "function") {
             console.warn("qmlCreateComponent not available")
             return
