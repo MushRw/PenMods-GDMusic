@@ -267,97 +267,117 @@ Rectangle {
             color: Theme.card
             clip: true
 
-            Column {
+            // 歌词数据：有播放状态文案（加载中/取流失败…）时优先显示状态，不出歌词。
+            readonly property var lines: (playerPage.controller
+                                          && !playerPage.controller.statusText.length)
+                                         ? playerPage.controller.lyricLines : []
+            // 当前行（-1 = 还没有歌词可显示）。越界时夹到 [0, len-1]；
+            // 首句之前 lyricIndex 还是 -1，按原厂 `>=0 ? : 0` 的做法先亮第一句。
+            readonly property int curIdx: (!playerPage.controller || lines.length === 0)
+                                          ? -1
+                                          : Math.max(0, Math.min(lines.length - 1,
+                                                                 playerPage.controller.lyricIndex))
+
+            // 2026-12-27 参考原厂音乐播放器（YAudioPlayerLrcContent）的滚动歌词：
+            //   原厂 = 竖向 ListView、当前句锁在视口中间、当前句原文蓝色(#509DEB)/
+            //          译文灰色、其余句子淡出（opacity 0.16）、句间 16 / 原文译文间 4。
+            //   但原厂 20px 在 320×170 上太大（一行只放 12 字、一屏只露 1 句半），
+            //   这里按同样结构缩字号：当前句原文 14 / 译文 11，其余 12 / 10，
+            //   淡出也从 0.16 提到 0.40（小字号下 0.16 直接看不见）。
+            //   ⚠️ objectName gdLyricCurOrig / gdLyricCurTrans 只挂在**当前句**的两个 Text 上，
+            //      探针（drag-probe）据此断言拖动进度条时歌词跟着变；非当前句不设同名。
+            ListView {
+                id: lyricList
+                objectName: "gdPlayerLyricList"
+                anchors.fill: parent
+                anchors.topMargin: 6
+                anchors.bottomMargin: 6
+                clip: true
+                interactive: false
+                model: lyricBox.lines
+                spacing: 8
+                currentIndex: lyricBox.curIdx
+                // 当前句居中：每次换句把该行摆到视口中间（原厂靠 highlightRangeMode 自动滚，
+                // 这里显式定位 —— 实测真机 qmlscene 下 highlightRangeMode 初始不滚，第 3 句在屏外）。
+                onCurrentIndexChanged: {
+                    if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Center)
+                }
+                Component.onCompleted: {
+                    if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Center)
+                }
+                // 首句/末句也要能停在中间：顶部和底部各垫 (视口高 - 40)/2 的空白，
+                // 否则 index=0 时 contentY 被夹在 0，第一句贴在框顶（原厂用 50 高的 header/footer
+                // 做同一件事）。
+                header: Item {
+                    width: lyricList.width
+                    height: Math.round((lyricList.height - 40) / 2)
+                }
+                footer: Item {
+                    width: lyricList.width
+                    height: Math.round((lyricList.height - 40) / 2)
+                }
+
+                delegate: Item {
+                    id: dlg
+                    width: lyricList.width
+                    height: col.implicitHeight
+                    readonly property bool isCur: index === lyricBox.curIdx
+
+                    Column {
+                        id: col
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 16
+                        spacing: 2
+
+                        // 原文：当前句亮蓝加粗，其余白色淡出
+                        Text {
+                            objectName: dlg.isCur ? "gdLyricCurOrig" : ""
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            text: modelData && modelData.text ? String(modelData.text) : ""
+                            color: dlg.isCur ? Theme.accent : Theme.text
+                            opacity: dlg.isCur ? 1.0 : 0.40
+                            font.pixelSize: dlg.isCur ? 14 : 12
+                            font.bold: dlg.isCur
+                            wrapMode: Text.Wrap
+                            maximumLineCount: dlg.isCur ? 2 : 1
+                            elide: Text.ElideRight
+                        }
+
+                        // 译文：当前句灰色，其余随原文淡出（无译文不占位）
+                        Text {
+                            objectName: dlg.isCur ? "gdLyricCurTrans" : ""
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            visible: text.length > 0
+                            text: modelData && modelData.trans ? String(modelData.trans) : ""
+                            color: Theme.textSub
+                            opacity: dlg.isCur ? 1.0 : 0.40
+                            font.pixelSize: dlg.isCur ? 11 : 10
+                            wrapMode: Text.Wrap
+                            // 当前句译文最多 2 行（原厂译文可换行，单行会截掉长译文的半句）
+                            maximumLineCount: dlg.isCur ? 2 : 1
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
+
+            // 空态 / 状态文案（暂无歌词、加载中、取流失败…）
+            Text {
+                objectName: "gdLyricEmpty"
                 anchors.centerIn: parent
-                width: parent.width - 12
-                spacing: 2
-
-                // 🔴 歌词渲染（2026-10-07 支持翻译）：
-                //    数据形状是 {time, text, trans} —— 翻译挂在原文上，**不是**独立条目。
-                //    （旧实现把原文与翻译当两组并列条目，索引被翻译抢走、与原文错位一句。）
-                //    所以这里按"原文 + 其翻译"成对渲染：
-                //      当前句原文（亮、12px）
-                //      当前句翻译（暗、10px，无翻译时不占位）
-                //      下一句原文（暗、10px，预览用）
-                //      下一句翻译（更暗、9px，无翻译时不占位）
-                //    visible 绑到 text.length ⇒ 没翻译的歌自动只剩两行，不留空行。
-
-                // 当前句 · 原文
-                Text {
-                    objectName: "gdLyricCurOrig"
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    text: {
-                        if (!playerPage.controller) return ""
-                        if (playerPage.controller.statusText.length) return playerPage.controller.statusText
-                        if (playerPage.controller.lyricLines.length === 0) return "暂无歌词"
-                        var i = playerPage.controller.lyricIndex
-                        return i >= 0 && i < playerPage.controller.lyricLines.length
-                               ? playerPage.controller.lyricLines[i].text : ""
-                    }
-                    color: (playerPage.controller && playerPage.controller.lyricLines.length > 0
-                            && !playerPage.controller.statusText.length) ? Theme.text : Theme.textSub
-                    font.pixelSize: Theme.pxNormal
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
+                width: parent.width - 16
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                visible: lyricBox.curIdx < 0
+                text: {
+                    if (playerPage.controller && playerPage.controller.statusText.length)
+                        return playerPage.controller.statusText
+                    return "暂无歌词"
                 }
-
-                // 当前句 · 翻译
-                Text {
-                    objectName: "gdLyricCurTrans"
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    visible: text.length > 0
-                    text: {
-                        if (!playerPage.controller || playerPage.controller.statusText.length) return ""
-                        var i = playerPage.controller.lyricIndex
-                        if (i < 0 || i >= playerPage.controller.lyricLines.length) return ""
-                        var t = playerPage.controller.lyricLines[i].trans
-                        return t ? String(t) : ""
-                    }
-                    color: Theme.textSub
-                    font.pixelSize: Theme.pxSmall
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                }
-
-                // 下一句 · 原文（预览）
-                Text {
-                    objectName: "gdLyricNextOrig"
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    visible: playerPage.controller && playerPage.controller.lyricLines.length > 0
-                             && !playerPage.controller.statusText.length
-                    text: {
-                        if (!playerPage.controller) return ""
-                        var i = playerPage.controller.lyricIndex + 1
-                        return (i >= 0 && i < playerPage.controller.lyricLines.length)
-                               ? playerPage.controller.lyricLines[i].text : ""
-                    }
-                    color: Theme.textSub
-                    font.pixelSize: Theme.pxSmall
-                    elide: Text.ElideRight
-                }
-
-                // 下一句 · 翻译（预览）—— 比上一行更暗，形成层次
-                Text {
-                    objectName: "gdLyricNextTrans"
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    visible: text.length > 0
-                    text: {
-                        if (!playerPage.controller || playerPage.controller.statusText.length) return ""
-                        var i = playerPage.controller.lyricIndex + 1
-                        if (i < 0 || i >= playerPage.controller.lyricLines.length) return ""
-                        var t = playerPage.controller.lyricLines[i].trans
-                        return t ? String(t) : ""
-                    }
-                    color: Theme.line
-                    font.pixelSize: 9
-                    elide: Text.ElideRight
-                }
+                color: Theme.textSub
+                font.pixelSize: Theme.pxNormal
             }
         }
     }
