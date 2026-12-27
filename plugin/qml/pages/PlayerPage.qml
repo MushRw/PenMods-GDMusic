@@ -321,17 +321,46 @@ Rectangle {
                 anchors.topMargin: 6
                 anchors.bottomMargin: 6
                 clip: true
-                interactive: false
+                // 2026-12-27 用户要求「歌词能翻动」：恢复手势滚动。
+                // 用户拖动/惯性滚动时设 manualScroll=true，暂停自动居中；
+                // 停手 3.5s 后自动回到当前句（否则用户翻看后回不来）。
+                interactive: true
+                flickableDirection: Flickable.VerticalFlick
+                boundsBehavior: Flickable.StopAtBounds
                 model: lyricBox.lines
                 spacing: 8
                 currentIndex: lyricBox.curIdx
+
+                // 用户手动翻动中（含惯性）：此时切句不再自动把当前句拉回中间
+                property bool manualScroll: false
+
+                function followCurrent() {
+                    if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Center)
+                }
+                function beginManual() {
+                    manualScroll = true
+                    resumeTimer.stop()
+                }
+
                 // 当前句居中：每次换句把该行摆到视口中间（原厂靠 highlightRangeMode 自动滚，
                 // 这里显式定位 —— 实测真机 qmlscene 下 highlightRangeMode 初始不滚，第 3 句在屏外）。
                 onCurrentIndexChanged: {
-                    if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Center)
+                    if (!manualScroll) followCurrent()
                 }
-                Component.onCompleted: {
-                    if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Center)
+                Component.onCompleted: followCurrent()
+                onMovementStarted: beginManual()
+                onFlickStarted: beginManual()
+                onMovementEnded: resumeTimer.restart()
+                onFlickEnded: resumeTimer.restart()
+
+                Timer {
+                    id: resumeTimer
+                    interval: 3500
+                    repeat: false
+                    onTriggered: {
+                        lyricList.manualScroll = false
+                        lyricList.followCurrent()
+                    }
                 }
                 // 首句/末句也要能停在中间：顶部和底部各垫 (视口高 - 40)/2 的空白，
                 // 否则 index=0 时 contentY 被夹在 0，第一句贴在框顶（原厂用 50 高的 header/footer
@@ -448,8 +477,8 @@ Rectangle {
     // ---------- 左缘把手：收起/展开的统一入口（2026-12-27）----------
     // 封面/歌名展开时，把手占着屏幕左缘的 gap（0..8），封面从 x=8 开始，互不重叠；
     // 收走后它留在原地——点一下收起，再点一下拉回（顶栏不再放收起键）。
-    // 点击热区：收起态可向右伸到 24（覆盖一点歌词左缘，歌词 ListView 是
-    //   interactive:false 不吃鼠标事件）；展开态只留 8（再宽会挡住封面「点开信息」的热区）。
+    // 点击热区：收起态可向右伸到 24（歌词列表只在左缘 16px 内被挡，仍可从歌词区其它位置拖动）；
+    //   展开态只留 8（再宽会挡住封面「点开信息」的热区）。
     Item {
         id: collapseHandle
         objectName: "gdPlayerCollapseHandle"
