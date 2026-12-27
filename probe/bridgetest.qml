@@ -250,8 +250,26 @@ Item {
                   && MediaBridge.mpvAlive === true)
             fakeShell.pollOut = ""
 
+            // ================= 歌词：原文/译文分两行上报 + 不再拼队列余量 =================
+            MediaBridge.setLyrics([
+                { time: 0,  text: "原文一", trans: "译文一" },
+                { time: 10, text: "原文二", trans: "" }
+            ])
+            check("T20a setLyrics 原文/译文分别上报",
+                  fakeSession.mainLyric === "原文一" && fakeSession.transLyric === "译文一",
+                  "main='" + fakeSession.mainLyric + "' trans='" + fakeSession.transLyric + "'")
+            MediaBridge.onNow({ status: "playing", index: 1, pos: 12, dur: 100,
+                                name: "A", artist: "B", queueLen: 9, ts: Date.now() / 1000 }, true)
+            check("T20b 换到无译文行 -> transLyric 清空，原文正确",
+                  fakeSession.mainLyric === "原文二" && fakeSession.transLyric === "",
+                  "main='" + fakeSession.mainLyric + "' trans='" + fakeSession.transLyric + "'")
+            check("T20c 不再拼队列余量（且 lyricText 只回原文）",
+                  fakeSession.mainLyric.indexOf("接下来") < 0 && fakeSession.mainLyric.indexOf("首") < 0
+                  && MediaBridge.lyricText(12) === "原文二",
+                  "lyricText='" + MediaBridge.lyricText(12) + "'")
+
             MediaBridge.detach(null)
-            say("T20 detach ok")
+            say("T21 detach ok")
 
             say(fails === 0 ? "ALL-OK" : ("HAS-FAILURES: " + fails))
         } catch (e) {

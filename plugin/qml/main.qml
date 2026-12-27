@@ -1245,24 +1245,46 @@ Item {
     // 这里按时间分组，同组第一条当原文、第二条当翻译 —— 与 mergeLrc 的产出结构一致，
     // 于是渲染层只认 {text, trans} 一种形状，不必区分"来自网络"还是"来自磁盘"。
     //
+    // 🔴 2026-12-27 修「双语歌词有时原文在上、有时译文在上」：
+    //    设备上的 QML 引擎（QV4）的 Array.prototype.sort **不稳定** —— 同一时间戳的
+    //    两条在排序后顺序会乱（真机实测：同时间 40 条里 40 条译文被排到原文前面）。
+    //    旧实现先按 time 排序再"第一条当原文"，排序一乱译文就成了主行、原文变成
+    //    翻译 ⇒ 同一首歌里有的句子原文在上、有的译文在上，重载后还可能变。
+    //    修法：收集时记下**文件里的原始序号 ord**，比较时 time 相等就用 ord 决胜
+    //    （显式稳定排序）—— 原文块在文件里永远排在译文块前面，配对就固定了。
+    //
     // ⚠️ 判据是"同时间戳出现两次"而不是"文件里有个分隔标记"：老文件是拼出来的、
     //    没有标记，靠标记会全部漏掉（存量用户下载的歌就属于这类）。
     function parseLrcFile(text) {
-        var flat = mergeLrc(text, "")   // 先全当原文收出来（此时每条都带 trans=""）
+        var flat = []
+        var lines = String(text || "").split("\n")
+        var seq = 0
+        for (var i = 0; i < lines.length; i++) {
+            var tags = lines[i].match(/\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/g)
+            if (!tags) continue
+            var body = lines[i].replace(/\[[^\]]*\]/g, "").trim()
+            if (!body.length) continue
+            for (var j = 0; j < tags.length; j++) {
+                var m = tags[j].match(/\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/)
+                if (!m) continue
+                var frac = m[3] ? parseFloat("0." + m[3]) : 0
+                flat.push({ time: parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + frac,
+                            text: body, ord: seq++ })
+            }
+        }
+        flat.sort(function(a, b) { return (a.time - b.time) || (a.ord - b.ord) })
         var out = []
         var byKey = {}
-        for (var i = 0; i < flat.length; i++) {
-            var k = flat[i].time.toFixed(3)
-            if (byKey[k] === undefined) {
-                byKey[k] = { time: flat[i].time, text: flat[i].text, trans: "" }
-                out.push(byKey[k])
-            } else if (byKey[k].trans === "") {
-                // 同一时间的第二条 ⇒ 当翻译（只有还没填过翻译时才采纳）
-                byKey[k].trans = flat[i].text
+        for (var k = 0; k < flat.length; k++) {
+            var key = flat[k].time.toFixed(3)
+            if (byKey[key] === undefined) {
+                byKey[key] = { time: flat[k].time, text: flat[k].text, trans: "" }
+                out.push(byKey[key])
+            } else if (byKey[key].trans === "" && flat[k].text !== byKey[key].text) {
+                // 同一时间的第二条（且内容不同）⇒ 当翻译；第三条及以后忽略
+                byKey[key].trans = flat[k].text
             }
-            // 第三条及以后：忽略（原文/翻译各一条是正常形态，多余的没有语义）
         }
-        out.sort(function(a, b) { return a.time - b.time })
         return out
     }
 
@@ -1281,11 +1303,19 @@ Item {
     //   · 原文/翻译永远成对，不可能错位
     //   · 没有对应翻译的原文 trans 为空串（渲染层据此决定要不要显示第二行）
     //
+    // 🔴 2026-12-27 再补两处：
+    //   ① 排序加 ord 决胜（QV4 sort 不稳定，同时间多条的先后会乱）；
+    //   ② 同一时间戳的多条去重成一条 —— 有些歌的 lyric 字段本身就带双语
+    //      （同一时间两条：原文 + 译文），不去重的话 updateLyricIndex 取最后一条
+    //      会把译文当主行（与上面 parseLrcFile 的交换是同一症状）。若 tlyric 存在，
+    //      其中与 tlyric 相同的那条就是译文，挑另一条当原文。
+    //
     // ⚠️ 翻译里可能有**原文没有**的时间戳（如纯音乐提示、翻译行数与原文不等）。
     //    这些条目**不能**塞进 out（否则又变成"并列条目"把索引带偏）——
     //    丢弃即可：它们本来就是没有原文可挂的孤儿翻译。
     function mergeLrc(lyricText, transText) {
-        function collect(txt, isTrans) {
+        var seq = 0
+        function collect(txt) {
             var arr = []
             if (!txt) return arr
             var lines = String(txt).split("\n")
@@ -1299,15 +1329,16 @@ Item {
                     if (!m) continue
                     var frac = m[3] ? parseFloat("0." + m[3]) : 0
                     arr.push({ time: parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + frac,
-                               text: body, trans: isTrans })
+                               text: body, ord: seq++ })
                 }
             }
             return arr
         }
 
-        var orig = collect(lyricText, false)
+        var orig = collect(lyricText)
         if (!orig.length) return orig
-        var tr = collect(transText, true)
+        orig.sort(function(a, b) { return (a.time - b.time) || (a.ord - b.ord) })
+        var tr = collect(transText)
 
         // 翻译按时间建索引。同一时间多条翻译时保留**第一条**（重复行没有更好的处理）。
         // ⚠️ 用字符串化后的时间做 key：浮点数直接当 key 会因精度问题漏匹配
@@ -1318,12 +1349,25 @@ Item {
             var key = tr[k].time.toFixed(3)
             if (tmap[key] === undefined) tmap[key] = tr[k].text
         }
-        for (var n = 0; n < orig.length; n++) {
-            var kk = orig[n].time.toFixed(3)
-            orig[n].trans = (tmap[kk] !== undefined) ? tmap[kk] : ""
+        var out = []
+        var i = 0
+        while (i < orig.length) {
+            var key0 = orig[i].time.toFixed(3)
+            var t0 = orig[i].time
+            var mainText = orig[i].text
+            var j = i + 1
+            while (j < orig.length && orig[j].time.toFixed(3) === key0) j++
+            if (j - i > 1 && tmap[key0] !== undefined) {
+                for (var g = i; g < j; g++) {
+                    if (orig[g].text !== tmap[key0]) { mainText = orig[g].text; break }
+                }
+            }
+            var trText = (tmap[key0] !== undefined) ? tmap[key0] : ""
+            if (trText === mainText) trText = ""
+            out.push({ time: t0, text: mainText, trans: trText })
+            i = j
         }
-        orig.sort(function(a, b) { return a.time - b.time })
-        return orig
+        return out
     }
 
     function updateLyricIndex() {

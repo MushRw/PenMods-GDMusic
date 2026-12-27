@@ -51,6 +51,10 @@ const bodies = extractFn('mergeLrc') + '\n' + extractFn('parseLrc')
              + '\n' + extractFn('parseLrcFile') + '\n' + extractFn('updateLyricIndex')
 function mk() {
   const o = { lyricLines: [], lyricIndex: -1, timePos: 0 }
+  // updateLyricIndex 现在读的是 displayTimePos（拖动预览用），不是 timePos
+  Object.defineProperty(o, 'displayTimePos', {
+    get() { return o.timePos }, set(v) { o.timePos = v }
+  })
   const f = new Function('scope', `with(scope){ ${bodies}
     return { mergeLrc: mergeLrc, parseLrc: parseLrc, parseLrcFile: parseLrcFile,
              updateLyricIndex: updateLyricIndex } }`)
@@ -146,6 +150,60 @@ console.log('=== 8. 边界：完全没歌词 ===')
 const f5 = mk()
 ok(f5.api.mergeLrc('', '').length === 0, '空输入返回空数组')
 ok(f5.api.mergeLrc('', TLY).length === 0, '只有翻译没有原文 ⇒ 返回空（无处可挂）')
+
+console.log('')
+console.log('=== 9. 双语本地文件多行（稳定排序：原文块在前、译文块在后）===')
+// QV4（设备）的 Array.prototype.sort 不稳定：同时间戳的原文/译文会被乱序，
+// 旧实现把排在前面的那条当原文 ⇒ 同一首歌里有的句子原文在上、有的译文在上。
+// 这里用 24 句（超过 V8/旧引擎小数组阈值）模拟存量下载文件：lyric 块 + tlyric 块。
+const N = 24
+const lyrLines = [], tlyLines = []
+for (let i = 0; i < N; i++) {
+  const t = '00:' + String(i % 60).padStart(2, '0') + '.00'
+  lyrLines.push('[' + t + ']原文第' + i + '句')
+  tlyLines.push('[' + t + ']译文第' + i + '句')
+}
+const f6 = mk()
+f6.lyricLines = f6.api.parseLrcFile(lyrLines.join('\n') + '\n' + tlyLines.join('\n'))
+ok(f6.lyricLines.length === N, '24 句合并成 24 条（实测 ' + f6.lyricLines.length + '）')
+ok(f6.lyricLines.every((l, i) => l.text === '原文第' + i + '句'),
+   '每一句 text 都是原文（不因排序不稳定而换成译文）')
+ok(f6.lyricLines.every((l, i) => l.trans === '译文第' + i + '句'),
+   '每一句 trans 都是对应译文')
+
+console.log('')
+console.log('=== 10. mergeLrc：lyric 自身混入双语（同时间两条）+ tlyric ===')
+// 有些歌的 lyric 字段本身就带译文（同一时间戳出现原文、译文两条），tlyric 再给一份译文。
+const mixed = lyrLines.slice(0, 4).join('\n') + '\n' + tlyLines.slice(0, 4).join('\n')
+const tly4 = tlyLines.slice(0, 4).join('\n')
+const f7 = mk()
+const m7 = f7.api.mergeLrc(mixed, tly4)
+ok(m7.length === 4, '同时间去重成 4 条（实测 ' + m7.length + '）')
+ok(m7.every((l, i) => l.text === '原文第' + i + '句'),
+   '与 tlyric 相同的那条判为译文，原文当主行')
+ok(m7.every((l, i) => l.trans === '译文第' + i + '句'), '译文挂在对应的原文上')
+
+console.log('')
+console.log('=== 11. mergeLrc：lyric 自带双语但无 tlyric（去重保留第一条=原文）===')
+const f8 = mk()
+const m8 = f8.api.mergeLrc(mixed, '')
+ok(m8.length === 4, '同时间去重成 4 条（实测 ' + m8.length + '）')
+ok(m8.every((l, i) => l.text === '原文第' + i + '句' && l.trans === ''),
+   '每条只保留原文（按文件顺序第一条），不把译文当主行')
+
+console.log('')
+console.log('=== 12. 显式 ord 决胜：同时间多条不依赖引擎 sort 稳定性 ===')
+// 打乱输入顺序（译文行写在原文行之前），验证 parseLrcFile 仍按文件顺序配对
+const rev = []
+for (let i = 0; i < 6; i++) {
+  const t = '00:' + String(i).padStart(2, '0') + '.00'
+  rev.push('[' + t + ']译文第' + i + '句')
+  rev.push('[' + t + ']原文第' + i + '句')
+}
+const f9 = mk()
+const r9 = f9.api.parseLrcFile(rev.join('\n'))
+ok(r9.length === 6 && r9.every((l, i) => l.text === '译文第' + i + '句' && l.trans === '原文第' + i + '句'),
+   '文件里谁在前谁就是主行（stub 模式下不丢行、不串位）')
 
 console.log('')
 if (bad) { console.log('  ' + pass + ' 项通过, bad=' + bad); process.exit(1) }

@@ -89,7 +89,6 @@ QtObject {
     property var    lyricLines: [] // 页面喂进来的 [{time, text}]
     property string cover:  ""
     property int    lastIndex: -1  // now.json 的 index（1 基）
-    property int    lastQueueLen: 0 // now.json 的 queueLen（lua 一直在写，此前无人消费）
     property double lastPos:   -1
     property double revokedUntil: 0
     property int    tick: 0
@@ -410,17 +409,14 @@ QtObject {
             session.position = Math.round(pos * 1000)
         lastIndex = idx
         lastPos = pos
-        // queueLen 落成 state，让 lyricText()（页面喂歌词时也会调）算出同一行文字。
-        var ql = parseInt(o.queueLen, 10)
-        lastQueueLen = isNaN(ql) ? 0 : ql
-
         // 歌词：数组由页面喂进来，当前行在这里按 pos 自己推 ——
         // 这样即使页面已经销毁，歌词行也还在往前走。
-        // 🔴 走 lyricText() 而不是直接 lyricAt()：setLyrics()（页面喂歌词时）也写同一条
-        //    通道，两边必须算出**同一个字符串**，否则「换歌」瞬间会互相覆盖、
-        //    表现成歌词行抖动/闪烁。歌词尾部的队列余量由这里统一追加。
-        var shown2 = lyricText(pos)
-        if (session.mainLyric !== shown2) session.setLyrics(shown2, "")
+        // 原文进 mainLyric、译文进 transLyric（下拉面板会上下两行同时显示）。
+        // ⚠️ 走 pushLyric()：setLyrics()（页面喂歌词时）也走同一条通道，
+        //    两边必须算出**同一对字符串**，否则「换歌」瞬间会互相覆盖、抖动/闪烁。
+        //    也不再往歌词尾追加「· 接下来 N 首」：那是队列余量、不是歌词，
+        //    混进 mainLyric 会占掉面板的译文行。
+        pushLyric(pos)
 
         // status：playing/paused/loading 三态。stopped/idle 走不到这里
         // —— onNow 的分支②已经在那里 return 了（reason 在那里消费）。
@@ -537,37 +533,42 @@ QtObject {
     // 这两个绝不能上屏：用户自己按的停、队列正常播完，都不需要"报错"。
     function isFailure() { return lastReason === "fail" }
 
-    function lyricAt(pos) {
-        if (!lyricLines || !lyricLines.length) return ""
+    function lyricIndexAt(pos) {
+        if (!lyricLines || !lyricLines.length) return -1
         var idx = -1
         for (var i = 0; i < lyricLines.length; i++) {
             if (lyricLines[i].time <= pos + 0.2) idx = i
             else break
         }
+        return idx
+    }
+
+    function lyricAt(pos) {
+        var idx = lyricIndexAt(pos)
         return (idx >= 0) ? String(lyricLines[idx].text || "") : ""
     }
 
-    // 上报给卡片的那一行的**最终**内容 = 当前歌词行 + 队列余量。
-    //
-    // queueLen 的去处：lua 一直在写这个字段（gdnext.lua:201），桥此前从不消费。
-    //   · 为什么不写进 session.title / artist：那两栏是**曲目身份**，混进队列余量
-    //     会把「换歌」判据（apply 里的 `session.title !== title`）和用户看到的
-    //     曲名一起变脏 —— 为了显示 5 个字去污染元数据，不划算。
-    //   · 为什么落在歌词行：卡片上唯一会滚动变化的一行文字就是它，逐行歌词
-    //     已经稳定占住这条通道，追加余量不新增布局、不挤压歌名/歌手/进度条
-    //     （MediaSession.h 的属性集合里**没有** status/error/queue 字段，
-    //      任何「独立状态文案」在当前宿主上都没有落脚点 —— 这是硬约束）。
-    //   · 只在「还有下一首」时出现，播到队列最后一首就不再显示，避免暗示还能续播。
-    function queueTail() {
-        var ql = parseInt(lastQueueLen, 10)
-        if (isNaN(ql) || ql < 1) return ""
-        var idx = lastIndex
-        if (idx < 1 || idx >= ql) return ""
-        return " · 接下来 " + (ql - idx) + " 首"
+    // 当前行的译文（页面喂进来的 lyricLines 每条形如 {time, text, trans}；
+    // 没有翻译的句子 trans 为空串）。
+    function transAt(pos) {
+        var idx = lyricIndexAt(pos)
+        return (idx >= 0) ? String(lyricLines[idx].trans || "") : ""
     }
 
+    // 把当前行的原文/译文**一次性**推给宿主：面板上 mainLyric 在上、transLyric 在下。
+    // 两者写在同一次 setLyrics() 里，保证同拍更新（分两次写会有一拍错位）。
+    // 队列余量（「接下来 N 首」）不再拼进来 —— 面板只显示纯歌词。
+    function pushLyric(pos) {
+        if (!session) return
+        var m = lyricAt(pos)
+        var t = transAt(pos)
+        if (session.mainLyric !== m || (session.transLyric || "") !== t)
+            session.setLyrics(m, t)
+    }
+
+    // 兼容旧调用点/校验探针：返回当前行原文（不再拼接队列余量）。
     function lyricText(pos) {
-        return lyricAt(pos) + queueTail()
+        return lyricAt(pos)
     }
 
     function release() {
@@ -615,7 +616,8 @@ QtObject {
             //    · user / end（主动停 / 正常播完）：清空，这两种不该显示成"出错了"。
             //    注意这里写的是同一个 mainLyric 通道，清空会把原因抹掉，所以必须二选一。
             var keep = isFailure() ? lastStopLine : ""
-            if (session.mainLyric !== keep) session.setLyrics(keep, "")
+            if (session.mainLyric !== keep || (session.transLyric || "") !== "")
+                session.setLyrics(keep, "")
         }
         // 保留期这条路**不调 release()**，所以 pendingStopLine 不会在这里被消费掉。
         // 不主动清的话它会一直挂着，直到 holdMs 超时（3 分钟）holdExpired() → release()
@@ -858,10 +860,7 @@ QtObject {
     // ========================================================================
     function setLyrics(lines) {
         lyricLines = (lines && lines.length) ? lines.slice(0) : []
-        if (owns && session) {
-            var shown = lyricText(lastPos > 0 ? lastPos : 0)
-            if (session.mainLyric !== shown) session.setLyrics(shown, "")
-        }
+        if (owns && session) pushLyric(lastPos > 0 ? lastPos : 0)
     }
 
     function setCover(url) {

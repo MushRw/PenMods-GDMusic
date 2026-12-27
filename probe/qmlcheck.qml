@@ -431,6 +431,31 @@ Item {
             r.playMode = "order"
             r.saveSettings()
 
+            // ============================================================
+            // 双语歌词：排序稳定 + 同时间去重（2026-12-27）
+            // 设备 QV4 的 Array.sort 不稳定 ⇒ 旧 parseLrcFile 同时间戳的原文/译文会乱序，
+            // 表现为「有时原文在上，有时译文在上」。24 句超过小数组阈值，能稳定复现。
+            // ============================================================
+            var biOrig = [], biTrans = []
+            for (var q = 0; q < 24; q++) {
+                var ts = "[00:" + (q < 10 ? "0" + q : "" + q) + ".00]"
+                biOrig.push(ts + "原文" + q)
+                biTrans.push(ts + "译文" + q)
+            }
+            var bi = r.parseLrcFile(biOrig.join("\n") + "\n" + biTrans.join("\n"))
+            var biOk = (bi.length === 24)
+            for (var w = 0; w < bi.length; w++)
+                if (bi[w].text !== "原文" + w || bi[w].trans !== "译文" + w) biOk = false
+            console.log("CHK lyric/bilingualFile=" + bi.length + "/" + biOk + " (期望 24/true)")
+
+            // lyric 字段自身混入双语（同时间两条）且另有 tlyric ⇒ 去重后原文仍是主行
+            var mixed = biOrig.slice(0, 6).join("\n") + "\n" + biTrans.slice(0, 6).join("\n")
+            var mm = r.mergeLrc(mixed, biTrans.slice(0, 6).join("\n"))
+            var mmOk = (mm.length === 6)
+            for (var w2 = 0; w2 < mm.length; w2++)
+                if (mm[w2].text !== "原文" + w2 || mm[w2].trans !== "译文" + w2) mmOk = false
+            console.log("CHK lyric/mixedMerge=" + mm.length + "/" + mmOk + " (期望 6/true)")
+
             Qt.quit()
         }
     }

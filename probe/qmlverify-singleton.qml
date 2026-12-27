@@ -62,7 +62,8 @@ Item {
 
         // ---- C. 公开方法齐备 ----
         var fns = ["attach", "detach", "setEnabled", "setHoldOnStop", "poll", "onNow",
-                   "apply", "stopText", "notifyFailure", "isFailure", "lyricAt", "lyricText",
+                   "apply", "stopText", "notifyFailure", "isFailure", "lyricAt", "transAt",
+                   "pushLyric", "lyricIndexAt", "lyricText",
                    "release", "autoRelease", "holdSession", "cancelHold", "holdExpired",
                    "killMpv", "buildEnsurePlayerCmd", "ensurePlayer", "mpvRun", "sendMsg",
                    "resumeAt", "onPlayRequested", "onPauseRequested", "onToggleRequested",
