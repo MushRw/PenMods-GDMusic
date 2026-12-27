@@ -86,6 +86,7 @@ Item {
     function run(it) {
         if (step === 0) {
             console.log("--- ① 8 句双语歌词，当前第 4 句（index=3）---")
+            it.coverCollapsed = false    // 固定展开态：歌词框宽才是稳定的基准
             it.page = "player"
             it.queue = [{ id: "1", source: "netease", name: "夜曲", artist: "周杰伦" }]
             it.queueIndex = 0

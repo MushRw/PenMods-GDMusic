@@ -52,6 +52,11 @@ Rectangle {
     // 进度条拖动中（2026-12-20）：控制手柄放大 + 防止重复进入预览分支。
     property bool dragging: false
 
+    // 左侧「封面 + 歌名/歌手」是否收至侧边（2026-12-27 用户要求）。
+    // 状态真源是 controller.coverCollapsed（持久化在 kv 里），这里只读；
+    // controller 未绑定时按展开处理，避免 null 报错。
+    readonly property bool collapsed: !!(playerPage.controller && playerPage.controller.coverCollapsed)
+
     // ---------- 进度条手势（具名函数，MouseArea 只做转发）----------
     // 写成函数是为了让真机探针能直接走一遍「按下→拖→松手/取消」的状态机；
     // MouseArea 的 pressed 与只读属性同名、无法在 QML 侧发出信号，塞在处理器里就测不到。
@@ -118,6 +123,8 @@ Rectangle {
                     && playerPage.controller.queue.length > 1) ? Theme.accent : Theme.textSub
         playMode: playerPage.controller ? playerPage.controller.playMode : "order"
         onModeClicked: if (playerPage.controller) playerPage.controller.cyclePlayMode()
+        coverCollapsed: playerPage.collapsed
+        onCollapseClicked: if (playerPage.controller) playerPage.controller.toggleCoverCollapsed()
         onBackClicked: if (playerPage.controller) playerPage.controller.goPlayerBack()
         onSettingsClicked: if (playerPage.controller) playerPage.controller.openSettings()
         onDownloadClicked: if (playerPage.controller)
@@ -145,8 +152,16 @@ Rectangle {
     Item {
         id: leftCol
         objectName: "gdPlayerLeft"
-        anchors.left: contentArea.left
-        anchors.leftMargin: playerPage.gap
+        // 展开：x=gap（8），right=8+68=76；收起：x=8-(68+8)=-68，right=0（整列滑出屏幕左侧）。
+        // ⚠️ 不能用 anchors.left + Behavior on x（anchors.left 会教育 x，动画不生效），
+        //    所以这里只留 verticalCenter 锚定、水平位置交给 x 绑定 + Behavior。
+        //    收起终点取 right=0（而不是 -leftW）是为了让歌词列起点 gap 与展开态严格对齐：
+        //    收起时「左列 right + gap」= 0 + 8 = 8，与 middle.x 收起值一致，动画过程中
+        //    两列永远保持同一个 gap，不会中途贴在一起或裂开。
+        x: playerPage.gap - (playerPage.collapsed ? (playerPage.leftW + playerPage.gap) : 0)
+        opacity: playerPage.collapsed ? 0 : 1
+        Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
         anchors.verticalCenter: contentArea.verticalCenter
         width: playerPage.leftW
         // 高度由孩子撑开（封面 + 标题两行），不写死 —— 改字号不用回来改这个数
@@ -252,10 +267,13 @@ Rectangle {
     Item {
         id: middle
         objectName: "gdPlayerMiddle"
-        anchors.left: leftCol.right
-        anchors.leftMargin: playerPage.gap
-        anchors.right: contentArea.right
-        anchors.rightMargin: playerPage.gap
+        // 左边界随 leftCol 收起一起移动：展开 84（8+68+8），收起 8（贴左 gap）。
+        // 宽度用 contentArea.width - gap - x 导出，x 动画时宽度逐帧跟随 ⇒ 收起动画里
+        // 歌词框是「向左铺开」而不是先跳宽再挪位。
+        // ⚠️ 不再用 anchors.left（anchors 与 x 动画冲突），right 也改由 width 表达。
+        x: playerPage.gap + (playerPage.collapsed ? 0 : (playerPage.leftW + playerPage.gap))
+        width: contentArea.width - playerPage.gap - x
+        Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         anchors.top: contentArea.top
         anchors.bottom: contentArea.bottom
 
@@ -379,6 +397,57 @@ Rectangle {
                 color: Theme.textSub
                 font.pixelSize: Theme.pxNormal
             }
+        }
+    }
+
+    // ---------- 收起态的左缘把手（2026-12-27）----------
+    // 封面/歌名收走后，屏幕左缘留一条 8px 的竖条（正好占 gap，不压歌词），
+    // 点它即可把封面/歌名拉回来。
+    // 点击热区宽 24（向右多给 16px，手指好按）：歌词 ListView 是 interactive:false
+    // 不吃鼠标事件，所以热区伸进歌词框左缘不会和别的控件抢。
+    // ⚠️ 必须声明在 middle 之后（QML 后声明在上层）才点得到；声明在 bottomArea 之前
+    //    （它只占内容区 32..134，与底部条 134..170 本来也不重叠）。
+    Item {
+        id: collapseHandle
+        objectName: "gdPlayerCollapseHandle"
+        visible: playerPage.collapsed
+        x: 0
+        width: 24
+        anchors.top: contentArea.top
+        anchors.bottom: contentArea.bottom
+
+        Rectangle {
+            id: handleBar
+            objectName: "gdPlayerCollapseHandleBar"
+            width: 8
+            height: parent.height
+            radius: 4
+            color: Theme.cardHi
+            border.color: Theme.line
+            border.width: 1
+
+            // 向右的小尖角：暗示「点这里把封面拉出来」
+            Canvas {
+                anchors.centerIn: parent
+                width: 8; height: 12
+                onPaint: {
+                    var ctx = getContext("2d");
+                    ctx.clearRect(0, 0, width, height);
+                    ctx.strokeStyle = Theme.accent;
+                    ctx.lineWidth = 1.6;
+                    ctx.lineCap = "round";
+                    ctx.lineJoin = "round";
+                    ctx.beginPath();
+                    ctx.moveTo(2.5, 2); ctx.lineTo(5.5, 6); ctx.lineTo(2.5, 10);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        MouseArea {
+            objectName: "gdPlayerCollapseHandleTap"
+            anchors.fill: parent
+            onClicked: if (playerPage.controller) playerPage.controller.toggleCoverCollapsed()
         }
     }
 

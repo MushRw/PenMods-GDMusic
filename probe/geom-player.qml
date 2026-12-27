@@ -102,6 +102,9 @@ Item {
             if (!it) return
             if (root.step === 1) {
                 // 造点内容，让歌词/封面都进入"有内容"状态（否则量的是空态）
+                // 本探针量的是**展开态**几何：设备上可能持久化着 coverCollapsed=true
+                // （播放页封面收起），先强制展开，否则左列在屏外、下面的越界断言全变假 BAD。
+                it.coverCollapsed = false
                 it.page = "player"
                 it.currentSong = { id: "1", source: "netease", name: "夜曲", artist: "周杰伦" }
                 it.lyricLines = [{ time: 0, text: "一群嗜血的蚂蚁 被腐肉所吸引" },

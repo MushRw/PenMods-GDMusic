@@ -432,6 +432,19 @@ Item {
             r.saveSettings()
 
             // ============================================================
+            // 播放页封面/歌名收起（2026-12-27）：状态持久化往返
+            // ============================================================
+            r.coverCollapsed = true
+            r.saveSettings()
+            r.coverCollapsed = false
+            r.loadSettings()
+            console.log("CHK collapse persist=" + r.coverCollapsed + " (期望 true)")
+            r.coverCollapsed = false
+            r.saveSettings()
+            r.loadSettings()
+            console.log("CHK collapse reset=" + r.coverCollapsed + " (期望 false)")
+
+            // ============================================================
             // 双语歌词：排序稳定 + 同时间去重（2026-12-27）
             // 设备 QV4 的 Array.sort 不稳定 ⇒ 旧 parseLrcFile 同时间戳的原文/译文会乱序，
             // 表现为「有时原文在上，有时译文在上」。24 句超过小数组阈值，能稳定复现。

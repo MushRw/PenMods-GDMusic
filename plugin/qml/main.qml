@@ -122,6 +122,10 @@ Item {
     // QML 只负责切换 + 显示，并把 playMode 写进队列文件。
     property string playMode: "order"
     readonly property var playModeList: ["order", "loop", "single", "shuffle"]
+    // 播放页左侧「封面 + 歌名/歌手」是否收至侧边（2026-12-27）。
+    // 收起后左列滑出屏幕左侧、歌词区向左扩到贴边（歌词宽 228 → 304），把空间让给歌词。
+    // 只是播放页的视图开关，与播放/队列无关；持久化，下次打开播放页保持同一状态。
+    property bool   coverCollapsed: false
     property bool   usePreferredIp: true
     property string cfIpText: "104.18.0.1,104.17.0.1,104.19.0.1,104.20.0.1,104.16.0.1,104.25.0.1,104.26.0.1,104.27.0.1,172.66.0.1,162.159.140.1"
     property string bestIp: ""
@@ -3188,6 +3192,7 @@ Item {
                 playMode       = get("playMode", "order")
                 // 坏存档/老版本没这个键 ⇒ 回落顺序播放（与旧行为一致）
                 if (playModeList.indexOf(playMode) < 0) playMode = "order"
+                coverCollapsed = get("coverCollapsed", "0") === "1"
                 usePreferredIp = get("usePrefIp", "1") === "1"
                 cfIpText       = get("cfIps", cfIpText)
                 bestIp         = get("bestIp", "")
@@ -3227,6 +3232,7 @@ Item {
                 put("quality", quality)
                 put("autoNext", autoNext ? "1" : "0")
                 put("playMode", playMode)
+                put("coverCollapsed", coverCollapsed ? "1" : "0")
                 put("usePrefIp", usePreferredIp ? "1" : "0")
                 put("cfIps", cfIpText)
                 put("bestIp", bestIp)
@@ -3286,6 +3292,7 @@ Item {
     // 跟着"音源改错了想重置"一起被清掉，是不可接受的。
     function resetAll() {
         source = "netease"; quality = "320"; autoNext = true; playMode = "order"
+        coverCollapsed = false
         usePreferredIp = true; bestIp = ""
         cfIpText = "104.18.0.1,104.17.0.1,104.19.0.1,104.20.0.1,104.16.0.1,104.25.0.1,104.26.0.1,104.27.0.1,172.66.0.1,162.159.140.1"
         apiBase = ""; loadExtra = true; dlSidecar = true; sysMedia = true; holdOnStop = false; preferLocal = true
@@ -3339,6 +3346,14 @@ Item {
             sendScriptMsg("gd-reload")
         }
         toast.show("播放模式：" + playModeLabel())
+    }
+
+    // 播放页左侧「封面 + 歌名」收起 / 展开（顶栏按钮与左缘把手都走这里）。
+    // 不加 toast：整块区域带滑出动画立刻消失/回来，反馈已经很直观，
+    // 再弹条提示反而在歌词中间挡一下。
+    function toggleCoverCollapsed() {
+        coverCollapsed = !coverCollapsed
+        saveSettings()
     }
 
     function toggleAutoNext() { autoNext = !autoNext; saveSettings(); toast.show(autoNext ? "自动连播：开" : "自动连播：关") }
